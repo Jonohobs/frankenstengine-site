@@ -21,7 +21,21 @@ SOURCES = ["hot-picks.json", "animation.json", "free-inference.json",
 EXCLUDE = re.compile(r"hackathon|bount|affiliate|crm|outreach|prospect", re.I)
 
 GROUP_ORDER = ["3D & Mesh", "Animation & Motion", "Video", "Audio & Voice",
-               "Image & Creative", "Local Inference", "Other Parts"]
+               "Image & Creative", "World & Terrain", "Local Inference", "Other Parts"]
+
+# Curated entries that belong in the Frankenstengine Parts Bin but are not part
+# of the general aihotsource feed. Keep these as inert metadata only.
+CURATED_PARTS = [
+    {
+        "name": "GeoLibre",
+        "category": "Geospatial / world-building",
+        "url": "https://github.com/opengeos/GeoLibre",
+        "free_tier": "MIT-licensed, free and open-source; runs locally in browser, desktop, mobile, and Jupyter.",
+        "best_for": "Exploring terrain, maps, and spatial data for real-world game and world-building research.",
+        "gotchas": "A GIS/data workbench, not a game-engine runtime. Validate source-data licences, coordinate systems, and export formats per project.",
+        "rating": 4,
+    },
+]
 
 def group_of(e):
     blob = f"{e.get('category','')} {e.get('name','')} {e.get('best_for','')}".lower()
@@ -30,6 +44,7 @@ def group_of(e):
     if re.search(r"video", blob): return "Video"
     if re.search(r"voice|tts|stt|speech|audio|whisper|music", blob): return "Audio & Voice"
     if re.search(r"image|creative|flux|diffusion|art", blob): return "Image & Creative"
+    if re.search(r"geo|terrain|world.?building|map", blob): return "World & Terrain"
     if re.search(r"local|ollama|llama|inference|runtime", blob): return "Local Inference"
     return "Other Parts"
 
@@ -65,6 +80,12 @@ def main():
             if EXCLUDE.search(blob): continue
             seen.add(e.get("name"))
             groups[group_of(e)].append(e)
+
+    for e in CURATED_PARTS:
+        if e["name"] in seen:
+            continue
+        seen.add(e["name"])
+        groups[group_of(e)].append(e)
 
     parts = []
     for g in GROUP_ORDER:
