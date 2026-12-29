@@ -1,0 +1,395 @@
+{
+ "source": "https://frankenstengine.com",
+ "parts": [
+  {
+   "name": "TRELLIS.2 (Microsoft)",
+   "url": "https://github.com/microsoft/TRELLIS.2",
+   "free_tier": "MIT licence, 4B-parameter open weights, free to self-host.",
+   "best_for": "The default open pick for turning one image into a textured 3D asset. Outputs PBR materials, including opacity.",
+   "gotchas": "Needs an NVIDIA GPU with at least 24GB. Image input only, and no rigging or animation. On a 16GB card, use the original TRELLIS, also MIT.",
+   "checked": "2026-12-29",
+   "group": "3D & Mesh",
+   "heat": 5
+  },
+  {
+   "name": "glTF + OpenUSD pipeline tools",
+   "url": "https://github.com/KhronosGroup/glTF",
+   "free_tier": "All open source: Khronos glTF validator/sample tools, Blender's native glTF I/O, Pixar OpenUSD libraries + usdview, Apache 2.0.",
+   "best_for": "Clean handoffs: glTF for web and game engines, USD for studio-grade scene interchange.",
+   "gotchas": "USD's C++/Python build is heavy; prefer prebuilt wheels (usd-core on pip). glTF animation supports skeletal+morph only — no constraint/rig logic survives export, so bake everything first.",
+   "checked": "",
+   "group": "3D & Mesh",
+   "heat": 4
+  },
+  {
+   "name": "Meshy free plan",
+   "url": "https://www.meshy.ai",
+   "free_tier": "100 credits a month and 10 downloads, for models made with Meshy 6 Lite.",
+   "best_for": "Going from idea to rigged character with no GPU of your own.",
+   "gotchas": "Free models are CC BY 4.0, so you must credit Meshy. Downloads from Meshy 6 and 7 need a paid plan. No API on free.",
+   "checked": "2026-12-29",
+   "group": "3D & Mesh",
+   "heat": 4
+  },
+  {
+   "name": "Hunyuan3D 2.1 (Tencent)",
+   "url": "https://huggingface.co/tencent/Hunyuan3D-2.1",
+   "free_tier": "Open weights, free to self-host under Tencent's community licence.",
+   "best_for": "Lower-memory image-to-3D: about 10GB for shape, 21GB for texture.",
+   "gotchas": "The licence is not valid in the EU, UK or South Korea. If you are there, use TRELLIS.2 instead.",
+   "checked": "2026-12-29",
+   "group": "3D & Mesh",
+   "heat": 3
+  },
+  {
+   "name": "Stable Fast 3D (Stability AI)",
+   "url": "https://github.com/Stability-AI/stable-fast-3d",
+   "free_tier": "Open weights under Stability Community License — free including commercial use below ~$1M annual revenue",
+   "best_for": "Sub-second single-image-to-mesh on a modest GPU; bulk/low-latency asset generation where speed beats fidelity",
+   "gotchas": "Quality is clearly below TRELLIS.2 and Hunyuan3D for hero assets. It's a speed play. Check Stability's current community licence before shipping.",
+   "checked": "",
+   "group": "3D & Mesh",
+   "heat": 3
+  },
+  {
+   "name": "Blender",
+   "url": "https://www.blender.org",
+   "free_tier": "Fully free, GPL, commercial use unrestricted. Rigify auto-rigging, Geometry Nodes procedural animation, Grease Pencil 2D/3D hybrid animation, NLA editor, native glTF + USD I/O.",
+   "best_for": "The backbone of a zero-budget 2D and 3D pipeline: rigging, animation, compositing and export to engines.",
+   "gotchas": "Rigify rigs need cleanup before game-engine export (bone roll, deform-only filtering). Heavy Geometry Nodes simulations crawl on integrated graphics.",
+   "checked": "",
+   "group": "Animation & Motion",
+   "heat": 5
+  },
+  {
+   "name": "Mixamo",
+   "url": "https://www.mixamo.com",
+   "free_tier": "Entirely free (Adobe account only): web auto-rigger for humanoid meshes + ~2,500 mocap animations, royalty-free for commercial use.",
+   "best_for": "Fastest path from a static character mesh to a walking/fighting/dancing character; standard skeleton retargets cleanly to Godot/Unity/Unreal/Blender.",
+   "gotchas": "In maintenance mode for years, so keep a local copy of the animations you rely on. Humanoid bipeds only, no fingers or faces, no API.",
+   "checked": "2026-12-29",
+   "group": "Animation & Motion",
+   "heat": 5
+  },
+  {
+   "name": "Godot 4.8",
+   "url": "https://godotengine.org",
+   "free_tier": "MIT licensed, free forever, no royalties. 4.8 was released on 10 December 2026.",
+   "best_for": "Building and shipping the game itself: animation trees, runtime retargeting, IK and native glTF import.",
+   "gotchas": "The animation API has changed between minor versions, so pin one editor version per project.",
+   "checked": "2026-12-29",
+   "group": "Animation & Motion",
+   "heat": 5
+  },
+  {
+   "name": "Theatre.js",
+   "url": "https://www.theatrejs.com",
+   "free_tier": "Open source, Apache 2.0.",
+   "best_for": "A sequencing timeline for any JavaScript animation. Pairs with Three.js and React Three Fiber.",
+   "gotchas": "Development has slowed since 2024. Check it's still maintained before depending on it.",
+   "checked": "",
+   "group": "Animation & Motion",
+   "heat": 5
+  },
+  {
+   "name": "Rokoko Vision",
+   "url": "https://www.rokoko.com/products/vision",
+   "free_tier": "30 seconds of video processing a month, with unlimited FBX export.",
+   "best_for": "Quick browser-based motion capture from a webcam or uploaded video.",
+   "gotchas": "BVH and CSV export need a paid plan, from $10 a month billed yearly for 600 seconds. Footage is processed in their cloud.",
+   "checked": "2026-12-29",
+   "group": "Animation & Motion",
+   "heat": 4
+  },
+  {
+   "name": "FreeMoCap",
+   "url": "https://freemocap.org",
+   "free_tier": "Fully open source (AGPL), $0: multi-webcam markerless full-body capture built on MediaPipe-class pose estimators, with a Blender add-on for skeletal import.",
+   "best_for": "Unlimited motion capture with no cloud and no fees.",
+   "gotchas": "Setup is fiddly (camera calibration, lighting, Python) and the output needs manual cleanup. Processing is slow without a strong CPU.",
+   "checked": "",
+   "group": "Animation & Motion",
+   "heat": 4
+  },
+  {
+   "name": "Krita (animation workspace)",
+   "url": "https://krita.org",
+   "free_tier": "Fully free, GPL. Brush engine ranks with Photoshop, onion skinning, animation timeline, audio scrub, export via FFmpeg.",
+   "best_for": "Hand-drawn frame-by-frame shots, animatics, and polished 2D frames for AI-assisted pipelines (keyframes to feed ToonCrafter/RIFE).",
+   "gotchas": "Timeline is per-layer raster only — no bones/tweening (use Blender Grease Pencil or OpenToonz for that). Long scenes eat RAM; keep shots short.",
+   "checked": "",
+   "group": "Animation & Motion",
+   "heat": 4
+  },
+  {
+   "name": "RIFE / Flowframes",
+   "url": "https://github.com/hzwer/ECCV2022-RIFE",
+   "free_tier": "RIFE model + code free (MIT); Flowframes GUI free (donation-optional on itch). Also exposed inside Blender add-ons and ComfyUI nodes.",
+   "best_for": "Animating on 2s/4s (every 2nd/4th frame) and letting RIFE fill intermediate frames — the single biggest time-multiplier for solo 2D animation. Also smooths choppy mocap renders.",
+   "gotchas": "Smears on large pose changes and breaks on held drawings with a moving camera. A GPU is strongly preferred.",
+   "checked": "",
+   "group": "Animation & Motion",
+   "heat": 4
+  },
+  {
+   "name": "SkinTokens and UniRig (VAST)",
+   "url": "https://github.com/VAST-AI-Research/SkinTokens",
+   "free_tier": "SkinTokens is MIT licensed and free to self-host.",
+   "best_for": "Automatic skeletons and skinning for creatures and objects, not only humans.",
+   "gotchas": "Needs an NVIDIA GPU with at least 14GB. UniRig is the older, lighter sibling: check its licence file separately.",
+   "checked": "2026-12-29",
+   "group": "Animation & Motion",
+   "heat": 4
+  },
+  {
+   "name": "Kimodo (NVIDIA)",
+   "url": "https://github.com/nv-tlabs/kimodo",
+   "free_tier": "Apache 2.0 code. Most models use the NVIDIA Open Model License.",
+   "best_for": "Describe a move in text and get motion back, with control over poses and paths.",
+   "gotchas": "About 17GB of video memory, or under 3GB with the text encoder on the CPU. Exports NPZ, so you need a conversion step. The SMPL-X model is research only.",
+   "checked": "2026-12-29",
+   "group": "Animation & Motion",
+   "heat": 4
+  },
+  {
+   "name": "Cascadeur Free",
+   "url": "https://cascadeur.com/plans",
+   "free_tier": "Free plan with the physics tools and AutoPosing. Non-commercial, up to 300 frames, .casc export only.",
+   "best_for": "Learning to animate believable weight and balance.",
+   "gotchas": "FBX export and commercial use need Indie: $96 a year at full price, for revenue under $100k. A yearly plan turns into a perpetual licence after a year.",
+   "checked": "2026-12-29",
+   "group": "Animation & Motion",
+   "heat": 3
+  },
+  {
+   "name": "OpenToonz",
+   "url": "https://opentoonz.github.io/e/",
+   "free_tier": "Fully free, open source (modified BSD) — the production lineage is real: derived from Toonz as used by Studio Ghibli.",
+   "best_for": "Full traditional 2D production: scanning paper drawings, vector/raster levels, xsheet workflow, effects compositing. Most complete free answer to Toon Boom Harmony.",
+   "gotchas": "UI is dated and crash-prone vs commercial tools — save incrementally. Steeper learning curve than Krita for simple shot work; worth it only for xsheet-style multi-scene production.",
+   "checked": "",
+   "group": "Animation & Motion",
+   "heat": 3
+  },
+  {
+   "name": "AnimateDiff",
+   "url": "https://github.com/guoyww/AnimateDiff",
+   "free_tier": "Open weights, free; mature ComfyUI node ecosystem (AnimateDiff-Evolved) with motion LoRAs, prompt travel, vid2vid stylisation.",
+   "best_for": "Stylised loops and restyling existing footage.",
+   "gotchas": "Built on Stable Diffusion 1.5, so consistency is well behind Wan and LTX. Treat it as a style tool. Needs about 8 to 12GB of NVIDIA memory.",
+   "checked": "",
+   "group": "Animation & Motion",
+   "heat": 3
+  },
+  {
+   "name": "Wan 2.2 (Alibaba)",
+   "url": "https://huggingface.co/Wan-AI",
+   "free_tier": "Apache 2.0 open weights in 14B and 5B sizes, commercial use allowed.",
+   "best_for": "Best motion quality you can download under a fully open licence. The 5B version runs on about 8GB with offloading.",
+   "gotchas": "720p and no audio. Wan 2.5 and later are hosted only: no official weights had been published when this was checked, whatever third-party blogs say.",
+   "checked": "2026-12-29",
+   "group": "Video",
+   "heat": 5
+  },
+  {
+   "name": "Remotion",
+   "url": "https://www.remotion.dev",
+   "free_tier": "Free, including commercial use, for individuals, non-profits and companies of up to 3 people. Source available.",
+   "best_for": "Programmatic video in React: trailers, captions and cuts driven by data.",
+   "gotchas": "Not OSI open source. Larger companies need a paid licence. Rendering needs headless Chrome and plenty of CPU.",
+   "checked": "2026-12-29",
+   "group": "Video",
+   "heat": 5
+  },
+  {
+   "name": "LTX-2.5 (Lightricks)",
+   "url": "https://github.com/Lightricks/LTX-2",
+   "free_tier": "Open weights. Free commercial use below $10M annual revenue.",
+   "best_for": "Video with synchronised sound in one pass, up to 4K with upscaling.",
+   "gotchas": "A 22B model that wants a 32GB card. Frame counts must be a multiple of 8 plus 1. Above $10M revenue you need a paid licence.",
+   "checked": "2026-12-29",
+   "group": "Video",
+   "heat": 4
+  },
+  {
+   "name": "Kandinsky 6.0 Lite",
+   "url": "https://huggingface.co/kandinskylab/Kandinsky-6.0-Lite-5s-Diffusers",
+   "free_tier": "MIT licence, 3B parameters.",
+   "best_for": "Short clips with sound and lip-sync on a modest budget, under a fully open licence.",
+   "gotchas": "5-second clips at 864 by 480. A separate model upscales to full HD.",
+   "checked": "2026-12-29",
+   "group": "Video",
+   "heat": 4
+  },
+  {
+   "name": "Kokoro TTS",
+   "url": "https://huggingface.co/hexgrad/Kokoro-82M",
+   "free_tier": "Apache 2.0, 82M parameters. Runs on a CPU and even in the browser.",
+   "best_for": "Narration and placeholder dialogue at zero cost, with clean commercial rights.",
+   "gotchas": "Fixed voices and no cloning. For character voices, use Qwen3-TTS.",
+   "checked": "2026-12-29",
+   "group": "Audio & Voice",
+   "heat": 5
+  },
+  {
+   "name": "Groq free plan",
+   "url": "https://console.groq.com/docs/rate-limits",
+   "free_tier": "No card needed. Hosts Whisper large-v3 for speech-to-text plus GPT-OSS, Llama and Qwen models.",
+   "best_for": "Very fast transcription and text, through an OpenAI-compatible endpoint.",
+   "gotchas": "Limits have tightened: the published table shows 10 requests a minute and 100 a day on most models. Check your own account's limits page.",
+   "checked": "2026-12-29",
+   "group": "Audio & Voice",
+   "heat": 5
+  },
+  {
+   "name": "ACE-Step 1.5",
+   "url": "https://github.com/ace-step/ACE-Step-1.5",
+   "free_tier": "MIT licence. Runs locally in under 4GB of video memory.",
+   "best_for": "Game soundtracks: full songs with vocals and lyrics, with no per-track cost.",
+   "gotchas": "The makers say the training data is licensed, public domain or synthetic. That's their claim, not independently checked.",
+   "checked": "2026-12-29",
+   "group": "Audio & Voice",
+   "heat": 4
+  },
+  {
+   "name": "Cloudflare Workers AI",
+   "url": "https://developers.cloudflare.com/workers-ai/",
+   "free_tier": "10,000 neurons a day, resetting at midnight UTC.",
+   "best_for": "One free quota that covers text, embeddings, images and speech-to-text, close to your players.",
+   "gotchas": "Neurons are an awkward unit, so check the published cost per model. Beyond the free quota it's $0.011 per 1,000. Some newer models need a paid plan.",
+   "checked": "2026-12-29",
+   "group": "Audio & Voice",
+   "heat": 4
+  },
+  {
+   "name": "whisper.cpp / faster-whisper (local STT)",
+   "url": "https://github.com/ggml-org/whisper.cpp",
+   "free_tier": "Fully free, open source, unlimited local speech-to-text. whisper.cpp (GGML, CPU/iGPU-friendly) and faster-whisper (CTranslate2, ~4x realtime on CPU with int8) run Whisper large-v3/turbo and distil-whisper locally.",
+   "best_for": "Private or bulk transcription with no per-minute API cost and no 25MB upload caps — podcasts, meeting archives, voice pipelines that must work offline.",
+   "gotchas": "Slower than Groq-hosted Whisper (seconds-to-minutes vs near-instant) — use hosted for interactive, local for batch/private. Accuracy on accents/noise depends on model size; large-v3 needs ~3-4GB RAM quantized. Diarization needs a separate tool (e.g. pyannote).",
+   "checked": "",
+   "group": "Audio & Voice",
+   "heat": 4
+  },
+  {
+   "name": "Qwen3-TTS (Alibaba)",
+   "url": "https://github.com/QwenLM/Qwen3-TTS",
+   "free_tier": "Apache 2.0 open weights in 0.6B and 1.7B sizes.",
+   "best_for": "Character voices. Clones a voice from about 3 seconds of audio, or designs one from a description, in 10 languages.",
+   "gotchas": "Wants a GPU. Only clone voices you have permission to use.",
+   "checked": "2026-12-29",
+   "group": "Audio & Voice",
+   "heat": 4
+  },
+  {
+   "name": "ComfyUI + ControlNet (OpenPose/Depth)",
+   "url": "https://github.com/comfyanonymous/ComfyUI",
+   "free_tier": "ComfyUI GPL and free; OpenPose/Depth/Lineart ControlNet weights free on Hugging Face for SD/SDXL/Flux-class models.",
+   "best_for": "The glue layer: pose-controlled character frames, depth-consistent backgrounds, and image, video and 3D models chained into one repeatable graph.",
+   "gotchas": "Custom nodes run arbitrary Python, so vet or containerise them. Needs a local GPU for serious throughput.",
+   "checked": "",
+   "group": "Image & Creative",
+   "heat": 5
+  },
+  {
+   "name": "SAM 3.1 (Meta)",
+   "url": "https://github.com/facebookresearch/sam3",
+   "free_tier": "Free under Meta's own SAM License. You request the weights on Hugging Face.",
+   "best_for": "Cutting characters and props out of images and video by typing what you want.",
+   "gotchas": "Not a standard open-source licence, so read it. Needs an NVIDIA GPU. SAM 2 is still available under Apache 2.0.",
+   "checked": "2026-12-29",
+   "group": "Image & Creative",
+   "heat": 4
+  },
+  {
+   "name": "Nano Banana 3 in Gemini",
+   "url": "https://gemini.google.com",
+   "free_tier": "Free in the Gemini app for adults, within standard limits.",
+   "best_for": "Concept art and quick edits without a GPU.",
+   "gotchas": "No free API tier. Through the API it's reported at about $0.034 for each 1K image.",
+   "checked": "2026-12-29",
+   "group": "Image & Creative",
+   "heat": 4
+  },
+  {
+   "name": "FLUX.2 [klein] 4B",
+   "url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B",
+   "free_tier": "Apache 2.0 open weights, needs about 13GB of video memory.",
+   "best_for": "Fast local images with clean commercial rights.",
+   "gotchas": "Only the 4B version is Apache 2.0. FLUX.2 [dev] and [klein] 9B are non-commercial. Newer open models score higher on quality.",
+   "checked": "2026-12-29",
+   "group": "Image & Creative",
+   "heat": 4
+  },
+  {
+   "name": "Z-Image-Turbo (Alibaba)",
+   "url": "https://huggingface.co/Tongyi-MAI/Z-Image-Turbo",
+   "free_tier": "Apache 2.0, 6B parameters, fits a 16GB card.",
+   "best_for": "The practical local pick: quick images in 8 steps with commercial rights.",
+   "gotchas": "From late 2025, so newer models beat it on quality.",
+   "checked": "2026-12-29",
+   "group": "Image & Creative",
+   "heat": 4
+  },
+  {
+   "name": "Ming-Image 0.2 Design (Ant Group)",
+   "url": "https://huggingface.co/inclusionAI/Ming-Image-0.2-Design",
+   "free_tier": "MIT licence, 6B parameters.",
+   "best_for": "Top-ranked open-weight image model in November 2026. Handles text and interface art, and splits characters into parts for animation.",
+   "gotchas": "The makers only validated it on an 80GB GPU. Smaller setups are reported but unofficial.",
+   "checked": "2026-12-29",
+   "group": "Image & Creative",
+   "heat": 4
+  },
+  {
+   "name": "GeoLibre",
+   "url": "https://github.com/opengeos/GeoLibre",
+   "free_tier": "MIT-licensed, free and open-source; runs locally in browser, desktop, mobile, and Jupyter.",
+   "best_for": "Exploring terrain, maps, and spatial data for real-world game and world-building research.",
+   "gotchas": "A GIS/data workbench, not a game-engine runtime. Validate source-data licences, coordinate systems, and export formats per project.",
+   "checked": "",
+   "group": "World & Terrain",
+   "heat": 4
+  },
+  {
+   "name": "Ollama",
+   "url": "https://ollama.com",
+   "free_tier": "Free, open source and unlimited, bounded only by your hardware.",
+   "best_for": "The easiest way to run a private model for your agent. Start with gemma4:12b on 16GB, or qwen3.8 on a 24GB card.",
+   "gotchas": "Quality is capped by your memory. Set the context length to at least 64,000 tokens for coding agents. Cloud models are a separate service.",
+   "checked": "2026-12-29",
+   "group": "Local Inference",
+   "heat": 5
+  },
+  {
+   "name": "llama.cpp",
+   "url": "https://github.com/ggml-org/llama.cpp",
+   "free_tier": "Free, MIT-licensed. Runs any GGUF model on CPU, CUDA, Metal, Vulkan, SYCL/oneAPI (Intel iGPU/NPU paths). llama-server gives an OpenAI-compatible endpoint; also does embeddings, speculative decoding, grammar-constrained output.",
+   "best_for": "Maximum control and good speed on hardware without an NVIDIA card. It's the engine underneath Ollama and LM Studio.",
+   "gotchas": "DIY ergonomics: you compile flags, pick quants, and tune context/offload yourself. Build options (Vulkan vs SYCL) materially change speed on iGPUs — benchmark both. Moves fast; pin a release for anything durable.",
+   "checked": "",
+   "group": "Local Inference",
+   "heat": 4
+  },
+  {
+   "name": "LM Studio",
+   "url": "https://lmstudio.ai",
+   "free_tier": "Free for personal AND work use (license relaxed 2024). GUI model browser/downloader for GGUF + MLX, chat UI, and a local OpenAI-compatible server with per-model load/offload controls.",
+   "best_for": "The friendliest way to find, download and compare local models.",
+   "gotchas": "Closed source, though free for personal and work use. Heavier than running llama.cpp directly.",
+   "checked": "",
+   "group": "Local Inference",
+   "heat": 4
+  },
+  {
+   "name": "Playwright MCP (Microsoft)",
+   "url": "https://github.com/microsoft/playwright-mcp",
+   "free_tier": "Free, open source (Apache 2.0); npx @playwright/mcp@latest, no account needed",
+   "best_for": "Lets your agent play-test a web build: open it, look, fix, repeat.",
+   "gotchas": "Accessibility snapshots of big pages bloat context fast — scope to the element under iteration. Vision mode only pays off with coordinate-capable models. Keep it pointed at localhost/staging; an agent driving a logged-in production browser is a footgun.",
+   "checked": "",
+   "group": "Agents & Testing",
+   "heat": 5
+  }
+ ]
+}

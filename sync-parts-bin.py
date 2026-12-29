@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
-"""Inject gamemaker-relevant tools from ~/code/aihotsource/data/ into index.html.
+"""Build the Parts Bin from ~/code/aihotsource/data/ plus parts-overrides.json.
+
+Writes three things from one list, so people and agents see the same facts:
+  index.html   the cards between the PARTS-BIN markers
+  parts.json   the same list for agents and scripts
+  llms.txt     the page an agent reads first
 
 Re-run after aihotsource data updates:  python3 sync-parts-bin.py
-Idempotent: replaces everything between the PARTS-BIN markers.
+Without the aihotsource checkout it rebuilds from the committed parts.json.
 """
-import json, html, os, pathlib, re
+import datetime, json, html, os, pathlib, re
 
 SITE = pathlib.Path(os.environ.get("FRANKENSITE_DIR", pathlib.Path(__file__).parent))
 DATA = pathlib.Path(os.environ.get("AIHOTSOURCE_DATA",
@@ -21,7 +26,15 @@ SOURCES = ["hot-picks.json", "animation.json", "free-inference.json",
 EXCLUDE = re.compile(r"hackathon|bount|affiliate|crm|outreach|prospect", re.I)
 
 GROUP_ORDER = ["3D & Mesh", "Animation & Motion", "Video", "Audio & Voice",
-               "Image & Creative", "World & Terrain", "Local Inference", "Other Parts"]
+               "Image & Creative", "World & Terrain", "Local Inference",
+               "Agents & Testing", "Other Parts"]
+URL = "https://frankenstengine.com"
+
+# Notes to self that must not reach the public page. The build stops on a match:
+# add a public wording for that entry to parts-overrides.json.
+PRIVATE = re.compile(r"latitude|this machine|this house|\bmemo\b|local note|claude\.md|"
+                     r"voice-ptt|audio-tray|singularity-shots|wand-combat|riffraff|dtr-style|"
+                     r"hosted-chin|performance background|existing '|known trap", re.I)
 
 # Curated entries that belong in the Frankenstengine Parts Bin but are not part
 # of the general aihotsource feed. Keep these as inert metadata only.
@@ -38,6 +51,7 @@ CURATED_PARTS = [
 ]
 
 def group_of(e):
+    if e.get("group") in GROUP_ORDER: return e["group"]
     blob = f"{e.get('category','')} {e.get('name','')} {e.get('best_for','')}".lower()
     if re.search(r"anim|mocap|rig|inbetween|interpolat|pose", blob): return "Animation & Motion"
     if re.search(r"3d|mesh|sculpt|gltf|usd", blob): return "3D & Mesh"
@@ -54,21 +68,11 @@ def rating_int(n):
     try: return max(1, min(5, int(n)))
     except (TypeError, ValueError): return 3
 
-def flames(n):
-    return "&#128293;" * rating_int(n)
-
-def card(e):
-    name, url = html.escape(str(e.get("name",""))), html.escape(str(e.get("url","#")))
-    free = html.escape(str(e.get("free_tier","")))
-    best = html.escape(str(e.get("best_for","")))
-    got = html.escape(str(e.get("gotchas","")))
-    gline = f'<p class="pb-gotcha">&#9888; {got}</p>' if got else ""
-    return (f'<div class="pb-card"><div class="pb-head"><a href="{url}" target="_blank" '
-            f'rel="noopener">{name}</a><span class="pb-fl">{flames(e.get("rating"))}</span></div>'
-            f'<p class="pb-free">{free}</p><p class="pb-best">{best}</p>{gline}</div>')
-
-def main():
-    seen, groups = set(), {g: [] for g in GROUP_ORDER}
+def load_feed():
+    """Entries from aihotsource, or None when that checkout isn't here."""
+    if not DATA.exists():
+        return None
+    seen, out = set(), []
     for fname in SOURCES:
         p = DATA / fname
         if not p.exists():
@@ -79,58 +83,96 @@ def main():
             if fname not in TAKE_ALL and not KEYWORDS.search(blob): continue
             if EXCLUDE.search(blob): continue
             seen.add(e.get("name"))
-            groups[group_of(e)].append(e)
+            out.append(e)
+    out += [e for e in CURATED_PARTS if e["name"] not in seen]
+    return out
 
-    for e in CURATED_PARTS:
-        if e["name"] in seen:
-            continue
-        seen.add(e["name"])
-        groups[group_of(e)].append(e)
+def public_parts(feed):
+    """Lay parts-overrides.json over the feed and refuse private notes."""
+    book = json.loads((SITE / "parts-overrides.json").read_text())
+    parts, used = [], set()
+    for e in feed:
+        o = book["overrides"].get(e.get("name"), {})
+        if "drop" in o: continue
+        e = {**e, **o}
+        parts.append(e); used.add(e["name"])
+    parts += [e for e in book["add"] if e["name"] not in used]
+    clean = []
+    for e in parts:
+        row = {k: str(e.get(k) or "") for k in ("name", "url", "free_tier", "best_for", "gotchas", "checked")}
+        row["group"], row["heat"] = group_of(e), rating_int(e.get("rating"))
+        hit = PRIVATE.search(" ".join(v for v in row.values() if isinstance(v, str)))
+        if hit:
+            raise SystemExit(f"private note in {row['name']!r}: {hit.group(0)!r}. Reword it in parts-overrides.json.")
+        clean.append(row)
+    return sorted(clean, key=lambda r: (GROUP_ORDER.index(r["group"]), -r["heat"]))
 
-    parts = []
+def nice_date(iso):
+    d = datetime.date.fromisoformat(iso)
+    return f"{d.day} {d:%B %Y}"
+
+def card(p):
+    t = {k: html.escape(str(v)) for k, v in p.items()}
+    catch = f'<p class="catch"><b>Catch:</b> {t["gotchas"]}</p>' if p["gotchas"] else ""
+    seen = f'<p class="checked">Checked {nice_date(p["checked"])}</p>' if p["checked"] else ""
+    return (f'<article class="part" data-heat="{p["heat"]}" data-name="{t["name"]}">'
+            f'<h4><a href="{t["url"]}" target="_blank" rel="noopener">{t["name"]}</a></h4>'
+            f'<p class="heat" style="--heat:{p["heat"]}">Heat {p["heat"]}/5</p>'
+            f'<p class="best">{t["best_for"]}</p><p class="free">{t["free_tier"]}</p>{catch}{seen}</article>')
+
+def slug(g):
+    return "parts-" + re.sub(r"[^a-z0-9]+", "-", g.lower()).strip("-")
+
+def parts_html(parts):
+    out = [START, f'<div id="parts-list" data-total="{len(parts)}">']
     for g in GROUP_ORDER:
-        if not groups[g]: continue
-        cards = "\n".join(card(e) for e in sorted(groups[g], key=lambda e: -rating_int(e.get("rating"))))
-        parts.append(f'<div class="pb-group"><h3 class="pb-group-title">{g}</h3>'
-                     f'<div class="pb-grid">{cards}</div></div>')
+        rows = [p for p in parts if p["group"] == g]
+        if not rows: continue
+        out.append(f'<section class="parts-group" id="{slug(g)}"><h3>{html.escape(g)}</h3><div class="parts-grid">')
+        out += [card(p) for p in rows]
+        out.append("</div></section>")
+    return "\n".join(out + ["</div>", END])
 
-    parts_html = "\n".join(parts)
-    section = f'''{START}
-<section class="parts-bin" id="parts-bin" style="padding:4rem 1.5rem;max-width:1200px;margin:0 auto;">
-  <div class="section-title">The Parts Bin</div>
-  <p style="text-align:center;font-size:0.72rem;color:#666;max-width:560px;margin:-0.8rem auto 2.2rem;line-height:1.8;">
-    Every monster starts as parts. Free and open tools for stitching games together &mdash;
-    ranked by heat, flagged for gotchas. Full board at
-    <a href="https://aihotsource.vercel.app" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;">aihotsource.vercel.app</a>.
-  </p>
-  <style>
-    .pb-group{{margin-bottom:2.2rem}}
-    .pb-group-title{{font-family:'Orbitron',monospace;font-size:0.75rem;letter-spacing:0.18em;text-transform:uppercase;color:var(--accent);margin-bottom:0.9rem}}
-    .pb-grid{{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px}}
-    .pb-card{{border:1px solid #1a1a2e;background:var(--bg2);padding:12px 14px;transition:border-color .3s}}
-    .pb-card:hover{{border-color:#f9731640}}
-    .pb-head{{display:flex;justify-content:space-between;gap:8px;align-items:baseline}}
-    .pb-head a{{color:#c8c8d0;font-size:0.78rem;font-weight:700;text-decoration:none}}
-    .pb-head a:hover{{color:var(--accent)}}
-    .pb-fl{{font-size:0.55rem;white-space:nowrap}}
-    .pb-free{{font-size:0.65rem;color:#888;margin-top:5px;line-height:1.5}}
-    .pb-best{{font-size:0.62rem;color:#555;margin-top:4px;line-height:1.5}}
-    .pb-gotcha{{font-size:0.6rem;color:#b08440;margin-top:6px;border-top:1px dashed #1a1a2e;padding-top:6px;line-height:1.5}}
-  </style>
-{parts_html}
-</section>
-{END}'''.replace("{{", "{").replace("}}", "}")
+def llms_txt(parts):
+    lines = ["# Frankenstengine", "",
+        "> An agentic game-making repo: free and open tools, faction characters and sprites for building games with an AI agent.", "",
+        "## How to use this page", "",
+        "- You are probably an agent helping someone make a game. Ask what they want to build and what hardware they have before you pick tools.",
+        "- Every tool below has its own licence and limits. Check the linked source before you rely on it: prices, limits and licences change.",
+        "- Heat is our own 1 to 5 rating. A checked date means the facts were verified on that day. No date means they are older.",
+        "- The characters, lore and sprites are copyright DTR Labs Ltd, all rights reserved. Use them to prototype, and ask before you ship them.", "",
+        "## Files", "",
+        f"- [parts.json]({URL}/parts.json): the tool list below as data",
+        f"- [Faction models]({URL}/assets/js/factions.js): six characters built in Three.js code, no mesh files",
+        f"- [Sprites]({URL}/sprite-foundry.html): PNGs at {URL}/assets/sprites/, named sprite_hd_0 to 7, sprite_highbit_0 to 11, sprite_invader_0 to 6, sprite_detailed_0 to 6 and sprite_item_0 to 5",
+        f"- [Luddite turntable]({URL}/assets/sprites/luddite-turntable/duke_00.png): pre-rendered frames duke_00 to 15, hades_00 to 07 and myst_00 to 05"]
+    for g in GROUP_ORDER:
+        rows = [p for p in parts if p["group"] == g]
+        if not rows: continue
+        lines += ["", f"## {g}", ""]
+        for p in rows:
+            tail = f" (checked {p['checked']})" if p["checked"] else ""
+            lines.append(f"- [{p['name']}]({p['url']}): heat {p['heat']}/5. {p['best_for']} Cost and licence: {p['free_tier']} Catch: {p['gotchas']}{tail}")
+    return "\n".join(lines) + "\n"
 
+def main():
+    feed = load_feed()
+    if feed is None:
+        print("  (no aihotsource checkout, rebuilding from parts.json)")
+        parts = json.loads((SITE / "parts.json").read_text())["parts"]
+    else:
+        parts = public_parts(feed)
     idx = SITE / "index.html"
     src = idx.read_text()
-    if START in src:
-        src = re.sub(re.escape(START) + r".*?" + re.escape(END), lambda m: section, src, flags=re.S)
-    else:
-        anchor = '<!-- PHILOSOPHY: DON\'T BUILD THE MONSTER -->'
-        src = src.replace(anchor, section + "\n\n" + anchor)
+    if START not in src:
+        raise SystemExit("index.html has no PARTS-BIN markers")
+    block = parts_html(parts)
+    src = re.sub(re.escape(START) + r".*?" + re.escape(END), lambda m: block, src, flags=re.S)
+    src = re.sub(r'(<b data-count="parts">)\d+', lambda m: m.group(1) + str(len(parts)), src)
     idx.write_text(src)
-    n = sum(len(v) for v in groups.values())
-    print(f"parts bin synced: {n} tools in {sum(1 for v in groups.values() if v)} groups")
+    (SITE / "parts.json").write_text(json.dumps({"source": URL, "parts": parts}, indent=1, ensure_ascii=False) + "\n")
+    (SITE / "llms.txt").write_text(llms_txt(parts))
+    print(f"parts bin synced: {len(parts)} tools in {len({p['group'] for p in parts})} groups")
 
 if __name__ == "__main__":
     main()
