@@ -38,6 +38,43 @@ test('a fist with the thumb across the fingers is not a pinch', () => {
   assert.equal(classify(fist), null);
 });
 
+test('a pinch with the other fingers curled, or with poor depth, still counts', () => {
+  const curled = hand({ pinch: 'index' }); // the other three are folded in the helper above
+  assert.equal(classify(curled), 'pinch-index');
+  const deep = hand({ pinch: 'index' }); deep[4] = { ...deep[4], z: deep[4].z + 0.06 };
+  assert.equal(classify(deep), 'pinch-index');
+  const loose = hand({ pinch: 'index' }); loose[4] = { ...loose[4], x: loose[4].x - 0.02 }; // tips near, not touching
+  assert.equal(classify(loose), 'pinch-index');
+});
+
+test('the main pinch registers on its first frame, and one bad frame does not drop it', () => {
+  const s = new Steady();
+  assert.equal(s.push('pinch-index'), 'pinch-index');
+  assert.equal(s.push('one-finger'), 'pinch-index');
+});
+
+test('brushing the index on the way to the ring finger still ends as a ring pinch', () => {
+  const r = new HandReader();
+  const brush = hand({ pinch: 'index' }); // thumb near the index first, then it arrives at the ring finger
+  const land = hand({ pinch: 'ring' }); land[8] = { ...land[4], y: land[4].y - 0.03 };
+  const send = (j) => r.read([{ side: 'right', image: j, world: j, aspect: 1 }], 1 / 30, { style: 'fingers' }).gesture;
+  assert.equal(send(brush), 'pinch-index');
+  let last; for (let i = 0; i < 4; i++) last = send(land);
+  assert.equal(last, 'pinch-ring');
+});
+
+test('the cursor is in the gap before the pinch, and stays put as the fingers close', () => {
+  const j = hand({ up: ['index'], x: 0.5 }); const r = new HandReader();
+  j[4] = { x: 0.44, y: 0.64, z: 0 }; j[8] = { x: 0.44, y: 0.56, z: 0 }; // apart, middle at 0.60
+  const shut = j.map((p) => ({ ...p })); shut[4].y = 0.605; shut[8].y = 0.595;
+  const send = (q) => r.read([{ side: 'right', image: q, world: q, aspect: 1 }], 1 / 30, {});
+  let a; for (let i = 0; i < 3; i++) a = send(j);
+  assert.equal(a.gesture === 'pinch-index' || a.gesture === null || a.gesture === 'one-finger', true);
+  const b = send(shut);
+  assert.equal(b.gesture, 'pinch-index');
+  const c = send(shut); assert.ok(Math.abs(b.y - c.y) < 0.02);
+});
+
 test('one odd frame changes nothing', () => {
   const s = new Steady();
   for (let i = 0; i < 4; i++) s.push('pinch-index');
@@ -61,7 +98,7 @@ test('fingers: a raised helper finger is shift, but only beside the other hand',
   const o = { style: 'fingers', both: 'camera' };
   assert.equal(run(new HandReader(), [seen('left', POINT), seen('right', { pinch: 'ring' })], o).shift, true);
   const alone = run(new HandReader(), [seen('left', POINT)], o);
-  assert.deepEqual([alone.shift, alone.gesture], [false, 'one-finger']);
+  assert.deepEqual([alone.shift, alone.gesture], [false, null]);
 });
 
 test('both hands pinching is the camera or fine control, as set', () => {
@@ -87,16 +124,28 @@ test('fine control never jumps', () => {
 
 test('damaged saved settings fall back to the defaults', () => {
   assert.deepEqual(clean('rubbish'), DEFAULTS);
-  const c = clean({ style: 'constructor', plain: { 'pinch-index': 'toString', 'pinch-ring': 'draw' }, modes: { 'one-finger': 'undo' }, sensitivity: 99 });
-  assert.equal(c.style, 'modes'); assert.equal(c.plain['pinch-index'], 'tool'); assert.equal(c.plain['pinch-ring'], 'draw');
-  assert.equal(c.modes['one-finger'], 'move'); assert.equal(c.sensitivity, 1);
+  const c = clean({ style: 'constructor', plain: { 'pinch-index': 'toString', 'pinch-ring': 'draw' }, modes: { 'one-finger': 'undo' }, ease: 99 });
+  assert.equal(c.style, 'fingers'); assert.equal(c.plain['pinch-index'], 'tool'); assert.equal(c.plain['pinch-ring'], 'draw');
+  assert.equal(c.modes['one-finger'], 'move'); assert.equal(c.ease, 1);
 });
 
 test('plain speech becomes commands', () => {
   const is = (text, type, what) => assert.deepEqual(parse(text), { type, what });
   is('Rotate.', 'tool', 'rotate'); is('make this bit bigger', 'do', 'bigger'); is('make it blue', 'colour', 'blue');
   is('add a robot', 'add', 'robot'); is('break it apart', 'do', 'break'); is('pull', 'tool', 'pull'); is('smooth', 'tool', 'smooth');
+  is('zoom in', 'do', 'zoomin'); is('zoom out a bit', 'do', 'zoomout');
   assert.equal(parse('what a lovely day'), null);
+});
+
+test('speech can change the page and the gestures', () => {
+  const bind = (text) => { const { type, pose, what, shift, hand } = parse(text); return [type, pose, what, shift, hand]; };
+  assert.deepEqual(bind('ring finger draw'), ['bind', 'pinch-ring', 'draw', false, null]);
+  assert.deepEqual(bind('Make two fingers smooth.'), ['bind', 'two-fingers', 'smooth', false, null]);
+  assert.deepEqual(bind('right hand 2 fingers rotate'), ['bind', 'two-fingers', 'rotate', false, 'right']);
+  assert.deepEqual(bind('shift and middle finger is dent'), ['bind', 'pinch-middle', 'push', true, null]);
+  const page = (text) => { const c = parse(text); assert.equal(c.type, 'page'); return c.what; };
+  assert.equal(page('swap hands'), 'swap'); assert.equal(page('hide the panel'), 'hide'); assert.equal(page('bigger brush'), 'brushup');
+  assert.equal(page('show me the models'), 'models'); assert.equal(page('a job per finger'), 'fingers'); assert.equal(page('stop listening'), 'quiet');
 });
 
 // Two separate tetrahedra, with every corner repeated per face, as real model files have.

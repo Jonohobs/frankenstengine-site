@@ -9,9 +9,12 @@ button.main{background:var(--hot);border-color:var(--hot);color:#1b0d02;font-wei
 :focus-visible{outline:3px solid var(--cool);outline-offset:2px}
 a{color:#ffab6b}
 
+#start [aria-pressed=true]{border-color:var(--cool);color:var(--cool)}
 #stagebox{position:relative;overflow:hidden}
 #stage{display:block;width:100%;height:100%;touch-action:none;outline-offset:-4px;cursor:grab}
 #stage:active{cursor:grabbing}
+#gloves{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;opacity:.55}
+body.wide{grid-template-columns:minmax(0,1fr) 0}
 header{position:absolute;left:20px;top:16px;pointer-events:none}
 header a{pointer-events:auto}
 h1{margin:0;font:900 clamp(26px,3.4vw,42px)/1.05 Orbitron,sans-serif;color:var(--ink)}
@@ -53,6 +56,7 @@ li div{color:var(--soft);font-size:15px}
 
 @media(max-width:860px){
   body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,62fr) minmax(0,38fr)}
+  body.wide{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) 0}
   aside{border-left:0;border-top:1px solid var(--line)}
   #tools{flex-wrap:nowrap;justify-content:flex-start;overflow-x:auto;scrollbar-width:none}#say{bottom:74px}
   #mirror{width:128px;bottom:126px;left:10px}#mirror figcaption{min-height:0;font-size:13px}

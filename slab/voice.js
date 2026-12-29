@@ -1,15 +1,29 @@
 // Spoken or typed words to commands. The same parser serves both, so typing always works.
 const TOOLS = {
-  move: ['move', 'drag', 'grab'], rotate: ['rotate', 'turn', 'twist'], scale: ['scale', 'resize'],
-  pull: ['pull', 'stretch'], push: ['push', 'dent'], puff: ['puff', 'inflate'], smooth: ['smooth', 'smoother'],
-  draw: ['draw', 'sketch'], depth: ['depth'], puppet: ['puppet', 'puppeteer', 'pose'], camera: ['camera', 'view', 'look'],
+  move: ['move', 'drag', 'grab'], rotate: ['rotate', 'rotates', 'turn', 'twist'], scale: ['scale', 'resize'],
+  pull: ['pull', 'stretch'], push: ['push', 'dent'], puff: ['puff', 'inflate'], smooth: ['smooth', 'smooths', 'smoother'],
+  draw: ['draw', 'draws', 'sketch'], depth: ['depth'], puppet: ['puppet', 'puppeteer', 'pose'], camera: ['camera', 'view', 'look'],
 };
 const DO = {
   undo: ['undo'], break: ['break', 'explode', 'smash'], animate: ['animate', 'dance'], stop: ['stop', 'freeze'],
   bigger: ['bigger', 'larger', 'grow'], smaller: ['smaller', 'shrink'], copy: ['copy', 'duplicate', 'clone'],
   delete: ['delete', 'remove'], reset: ['reset', 'recentre', 'recenter'],
 };
-const STYLE = { modes: ['modes', 'mode'], fingers: ['fingers'] };
+// "ring finger does draw", "make two fingers rotate", "shift and middle finger is dent"
+const POSES = [
+  ['two-fingers', /\b(two|2) fingers?\b/], ['three-fingers', /\b(three|3) fingers?\b/], ['one-finger', /\b(one|1) finger\b/], ['open-hand', /\bopen (hand|palm)\b/],
+  ['pinch-middle', /\bmiddle\b/], ['pinch-ring', /\bring\b/], ['pinch-pinky', /\b(pinky|pinkie|little)\b/], ['pinch-index', /\bindex\b/],
+];
+// Things to say to the page itself, tried in order.
+const PAGE = [
+  ['modes', /\b((one|other) hand picks|modes? style)\b/], ['fingers', /\b((job|tool) per finger|finger style|fingers style)\b/],
+  ['swap', /\bswap (my )?hands\b/], ['fine', /\bfine control\b/], ['resethands', /\breset (my )?(hands|gestures|fingers)\b/],
+  ['brushup', /\b(bigger|larger) brush\b|\bbrush (bigger|larger)\b/], ['brushdown', /\bsmaller brush\b|\bbrush smaller\b/],
+  ['hide', /\b(hide|close) (the )?(panel|menu|sidebar)\b/], ['panel', /\b(show|open) (the )?(panel|menu|sidebar)\b/],
+  ['models', /\b(show|open) (me )?(the )?models\b/], ['parts', /\b(show|open) (me )?(the )?tools\b/], ['hands', /\b(show|open) (me )?(the )?(hands|gestures|settings)\b/],
+  ['easier', /\b(easier pinch(ing)?|pinch(ing)? easier)\b/], ['stricter', /\b(stricter pinch(ing)?|pinch(ing)? (stricter|harder))\b/],
+  ['save', /\b(save|export)\b/], ['clear', /\bclear\b/], ['handsoff', /\b(stop|turn off) (the )?(camera|hands)\b/], ['quiet', /\bstop listening\b/], ['help', /\b(help|what can i say)\b/],
+];
 const ADD = { clay: ['clay', 'ball'], monster: ['monster'], robot: ['robot'], fox: ['fox'] };
 export const COLOURS = {
   red: '#d6402f', orange: '#f97316', yellow: '#f2c230', green: '#3fae5a', blue: '#3b78d8',
@@ -17,13 +31,20 @@ export const COLOURS = {
 };
 
 export function parse(text) {
-  const words = text.toLowerCase().replace(/[^a-z\s]/g, ' ').split(/\s+/).filter(Boolean);
+  const plain = text.toLowerCase().replace(/[^a-z0-9\s]/g, ' ').replace(/\s+/g, ' ').trim();
+  const words = plain.split(' ');
   const find = (table) => Object.keys(table).find((k) => table[k].some((w) => words.includes(w)));
+  if (/\bzoom\b|\b(go|come|move) (closer|back)\b/.test(plain)) return { type: 'do', what: /\b(out|back|away)\b/.test(plain) ? 'zoomout' : 'zoomin' };
+  const pose = POSES.find(([, r]) => r.test(plain))?.[0];
+  if (pose) {
+    const action = find(TOOLS) || find({ undo: DO.undo, break: DO.break, animate: DO.animate });
+    if (action) return { type: 'bind', pose, what: action, shift: words.includes('shift'), hand: words.find((w) => w === 'left' || w === 'right') || null };
+  }
+  const page = PAGE.find(([, r]) => r.test(plain))?.[0];
+  if (page) return { type: 'page', what: page };
   const colour = words.find((w) => Object.hasOwn(COLOURS, w));
   const add = find(ADD);
   if (add && words.some((w) => ['add', 'new', 'make', 'load', 'bring', 'another'].includes(w))) return { type: 'add', what: add };
-  const style = find(STYLE);
-  if (style) return { type: 'style', what: style };
   const act = find(DO);
   if (act) return { type: 'do', what: act };
   if (colour) return { type: 'colour', what: colour };

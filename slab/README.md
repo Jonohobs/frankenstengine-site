@@ -19,6 +19,9 @@
 `@mediapipe/tasks-vision` 0.10.21 because later releases (checked: 1.5.0) send usage figures to Google.
 Voice uses the browser's own speech service, which may send sound to its maker.
 
+**Pinching.** Judged by how close the fingertips look in the picture, not by 3D depth, which webcams get wrong.
+The main pinch counts on its first frame. “Pinch: strict to easy” on the page, or saying “easier pinch”, changes how close is close enough.
+
 **Limits.** Little-finger and ring-finger pinches are the hardest for a webcam to see. Models that move
 can be puppeted straight away, but have to be broken apart before they can be sculpted. Compressed GLB files (Draco, Meshopt) don't open yet.
 

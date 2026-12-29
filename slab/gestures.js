@@ -28,33 +28,45 @@ const FINGERS = [
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, (a.z || 0) - (b.z || 0));
 
 // Work in units of palm length, so near hands, far hands, big and small ones all agree.
-export function readHand(joints) {
+// `image` is the flat picture of the same hand. A camera judges depth badly, so two fingertips that
+// plainly touch in the picture can seem far apart in 3D. The picture decides, and 3D only rules out
+// a thumb that is far in front of or behind the finger.
+export function readHand(joints, image = joints, aspect = 1) {
   const wrist = joints[0];
   const palm = dist(wrist, joints[9]) || 1e-6;
+  const flat = (a, b) => Math.hypot((image[a].x - image[b].x) * aspect, image[a].y - image[b].y);
+  const flatPalm = Math.max(flat(0, 9), flat(5, 17) * 1.4) || 1e-6;
   const fingers = {};
   for (const f of FINGERS) {
     const tip = dist(joints[f.tip], wrist);
     fingers[f.name] = {
       up: tip > dist(joints[f.pip], wrist) * 1.18,
       // A finger folded into the palm often has the thumb lying on it. That is a fist, not a pinch.
-      folded: tip < dist(joints[f.mcp], wrist) * 1.12,
-      gap: dist(joints[4], joints[f.tip]) / palm,
+      folded: tip < dist(joints[f.mcp], wrist) * 0.95,
+      gap: dist(joints[4], joints[f.tip]) / palm < 0.85 ? flat(4, f.tip) / flatPalm : Infinity,
     };
   }
   return fingers;
 }
 
 // `held` is the pinch already in progress: it takes a wider gap to let go than to start.
-export function classify(joints, held = null, sensitivity = 1) {
-  const f = readHand(joints);
-  const enter = 0.3 * sensitivity;
-  const leave = 0.5 * sensitivity;
+export function classify(joints, held = null, ease = 1, image = joints, aspect = 1, settling = false) {
+  const f = readHand(joints, image, aspect);
+  const enter = 0.4 * ease;
+  const leave = 0.4 * ease + 0.22;
   const heldFinger = held?.startsWith('pinch-') ? held.slice(6) : null;
-  if (heldFinger && f[heldFinger].gap < leave) return held;
+  // On the way to the ring finger the thumb can brush the index. For the first moment of a pinch, a
+  // finger that ends up clearly closer takes over; after that the pinch is locked until it opens.
+  if (heldFinger && f[heldFinger].gap < leave) {
+    const closer = settling && Object.keys(f).filter((n) => !f[n].folded && f[n].gap < Math.min(enter, f[heldFinger].gap - 0.1)).sort((a, b) => f[a].gap - f[b].gap)[0];
+    return closer ? `pinch-${closer}` : held;
+  }
 
+  // The next finger along often comes with the index, so the index wins unless another is clearly closer.
+  const score = (name) => f[name].gap - (name === 'index' ? 0.05 : 0);
   let best = null;
   for (const name of Object.keys(f)) {
-    if (!f[name].folded && f[name].gap < enter && (!best || f[name].gap < f[best].gap)) best = name;
+    if (!f[name].folded && f[name].gap < enter && (!best || score(name) < score(best))) best = name;
   }
   if (best) return `pinch-${best}`;
   if (!f.index.up) return null;
@@ -63,15 +75,16 @@ export function classify(joints, held = null, sensitivity = 1) {
   return f.pinky.up ? 'open-hand' : 'three-fingers';
 }
 
-// A gesture counts once it has been seen for a few frames, and survives a few missed ones.
+// The main pinch counts at once, since any wait feels like it was missed. The rest must be seen for a
+// few frames. All of them survive a few missed ones.
 export class Steady {
-  constructor({ on = 3, off = 3 } = {}) { this.on = on; this.off = off; this.reset(); }
+  constructor({ on = 3, off = 4 } = {}) { this.on = on; this.off = off; this.reset(); }
   reset() { this.current = null; this.candidate = null; this.count = 0; }
   push(raw) {
     if (raw === this.current) { this.candidate = null; this.count = 0; return this.current; }
     if (raw !== this.candidate) { this.candidate = raw; this.count = 0; }
     this.count += 1;
-    if (this.count >= (raw === null ? this.off : this.on)) {
+    if (this.count >= (this.current?.startsWith('pinch-') && raw?.startsWith('pinch-') ? 2 : raw === null || this.current?.startsWith('pinch-') ? this.off : { 'pinch-index': 1, 'pinch-middle': 2, 'pinch-ring': 2 }[raw] || this.on)) {
       this.current = raw; this.candidate = null; this.count = 0;
     }
     return this.current;
@@ -97,22 +110,29 @@ class Hand {
   constructor() { this.steady = new Steady(); this.reset(); }
   reset() {
     this.steady.reset(); this.fx = new Smooth(); this.fy = new Smooth(); this.fs = new Smooth(1, 1);
-    this.missed = 0; this.state = null;
+    this.missed = 0; this.state = null; this.age = 0;
   }
-  see({ image, world }, dt, sensitivity) {
+  see({ image, world, aspect = 4 / 3 }, dt, ease) {
     this.missed = 0;
-    const gesture = this.steady.push(classify(world || image, this.steady.current, sensitivity));
-    const at = ANCHOR[gesture] || [8];
+    const gesture = this.steady.push(classify(world || image, this.steady.current, ease, image, aspect, this.age < 0.4));
+    this.age = this.state?.gesture === gesture ? this.age + dt : 0;
+    // The cursor sits in the gap between the thumb and whichever finger is closest to it, before the
+    // pinch as well as during it, so closing the fingers does not drag the cursor off its target.
+    const open = readHand(world || image, image, aspect);
+    const near = Object.keys(open).reduce((a, b) => (open[b].gap < open[a].gap - 0.08 ? b : a), 'index');
+    const at = ANCHOR[gesture] || (gesture === 'one-finger' || gesture === 'two-fingers' ? [8] : ANCHOR[`pinch-${near}`]);
     const x = at.reduce((s, i) => s + image[i].x, 0) / at.length;
     const y = at.reduce((s, i) => s + image[i].y, 0) / at.length;
     const size = Math.hypot(image[0].x - image[9].x, image[0].y - image[9].y);
-    if (this.state && gesture !== this.state.gesture) { this.fx = new Smooth(); this.fy = new Smooth(); }
+    const pointing = (g) => g === 'one-finger' || g === 'two-fingers';
+    if (this.state && pointing(gesture) !== pointing(this.state.gesture)) { this.fx = new Smooth(); this.fy = new Smooth(); }
     this.state = {
       gesture,
       // Mirrored, because people expect a webcam to behave like a mirror.
       x: this.fx.push(((0.5 - x) * 2) / REACH, dt),
       y: this.fy.push(((0.5 - y) * 2) / REACH, dt),
       size: this.fs.push(size, dt),
+      anchor: { x, y },
     };
   }
   miss() { this.missed += 1; if (this.missed > 6) this.reset(); }
@@ -126,10 +146,10 @@ class Hand {
 export class HandReader {
   constructor() { this.hands = { left: new Hand(), right: new Hand() }; }
   reset() { this.hands.left.reset(); this.hands.right.reset(); }
-  read(frame, dt, { helper = 'left', style = 'modes', both = 'fine', sensitivity = 1 } = {}) {
+  read(frame, dt, { helper = 'left', style = 'modes', both = 'fine', ease = 1 } = {}) {
     for (const side of ['left', 'right']) {
       const seen = frame.find((h) => h.side === side);
-      if (seen) this.hands[side].see(seen, dt, sensitivity); else this.hands[side].miss();
+      if (seen) this.hands[side].see(seen, dt, ease); else this.hands[side].miss();
     }
     const states = { left: this.hands.left.state, right: this.hands.right.state };
     const worker = helper === 'left' ? 'right' : 'left';
@@ -145,8 +165,8 @@ export class HandReader {
     const posing = h?.gesture && !pinch(h);
     if (style === 'modes') out.mode = posing ? h.gesture : null;
     else out.shift = Boolean(w) && h?.gesture === 'one-finger';
-    // Either hand can work alone, but a pose from the helper in modes style only ever picks a mode.
-    const helperActs = h?.gesture && !w?.gesture && !out.shift && !(style === 'modes' && posing);
+    // Either hand can work alone, but a pose from the helper only ever picks a mode or acts as shift.
+    const helperActs = h?.gesture && !w?.gesture && !out.shift && !posing;
     const main = helperActs ? helper : worker;
     const hand = states[main];
     return { ...out, gesture: hand?.gesture || null, main, x: hand?.x ?? 0, y: hand?.y ?? 0, size: hand?.size ?? 0 };

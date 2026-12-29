@@ -130,7 +130,7 @@ export function createStage(canvas, say) {
   // --- held actions: begin, update, end --------------------------------------
   function begin(action, p) {
     end();
-    if (action === 'camera') { session = { action, x: p.x, y: p.y, spread: p.spread, view: { ...view } }; return true; }
+    if (action === 'camera') { session = { action, x: p.x, y: p.y, spread: p.spread, size: p.size, view: { ...view } }; return true; }
     const hit = pick(p.x, p.y);
     if (action === 'draw') {
       const plane = facing(hit ? hit.point : focus);
@@ -139,7 +139,7 @@ export function createStage(canvas, say) {
       return true;
     }
     if (SCULPT.has(action)) {
-      if (!hit) { say('Point at the model first'); return false; }
+      if (!hit) { say(p.hand ? 'Got your pinch. Slide it onto the model' : 'Point at the model first'); return false; }
       if (hit.mesh.isSkinnedMesh || hit.mesh.morphTargetInfluences?.length) { say('This one moves. Break it apart first, then sculpt the bits'); return false; }
       settle(); select(hit.part);
       asClay(hit.mesh);
@@ -161,7 +161,7 @@ export function createStage(canvas, say) {
       session = { action, ...string, was, plane: facing(hit.point) };
       return true;
     }
-    const part = hit?.part || nearest(p.x, p.y) || (action === 'rotate' || action === 'scale' ? selected : null);
+    const part = hit?.part || nearest(p.x, p.y, p.hand ? 3 : 0.35) || (action === 'rotate' || action === 'scale' ? selected : null);
     if (!part) return false;
     settle(); select(part);
     session = {
@@ -218,6 +218,11 @@ export function createStage(canvas, say) {
     if (s.action === 'camera') {
       view.theta = s.view.theta - (p.x - s.x) * 2.2;
       view.phi = THREE.MathUtils.clamp(s.view.phi + (p.y - s.y) * 1.6, 0.25, 1.75);
+      // One hand zooms by coming nearer or going back; small wobbles are ignored.
+      if (s.size && p.size && !p.spread) {
+        const k = Math.log(p.size / s.size); const steady = Math.sign(k) * Math.max(0, Math.abs(k) - 0.06);
+        view.radius = THREE.MathUtils.clamp(s.view.radius * Math.exp(-steady * 1.6), 2.5, 16);
+      }
       if (s.spread && p.spread) view.radius = THREE.MathUtils.clamp(s.view.radius * (s.spread / Math.max(p.spread, 0.05)), 2.5, 16);
       return;
     }
@@ -423,6 +428,8 @@ export function createStage(canvas, say) {
       c.traverse((o) => { if (o.isMesh) { o.geometry = o.geometry.clone(); o.material = o.material.clone(); o.userData = { ...(o.userData.glow && { glow: o.userData.glow }) }; } });
       c.position.x += 0.6; bench.add(c); select(c);
     }),
+    zoomin() { view.radius = Math.max(2.5, view.radius * 0.75); say('Closer'); },
+    zoomout() { view.radius = Math.min(16, view.radius * 1.33); say('Further back'); },
     reset() { Object.assign(view, HOME); say('View reset'); },
   };
 

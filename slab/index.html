@@ -19,16 +19,19 @@
 <body>
 <main id="stagebox">
   <canvas id="stage" tabindex="0" aria-label="3D stage. Drag a model to use the selected tool. Drag empty space to turn the view."></canvas>
+  <canvas id="gloves" aria-hidden="true"></canvas>
   <div id="cursors" aria-hidden="true"></div>
   <header>
     <h1>The Slab</h1>
     <a href="../">Frankenstengine</a>
   </header>
   <div id="start">
-    <button id="camera" class="main">Use my hands</button>
-    <button id="voice">Use my voice</button>
+    <button id="go" class="main">Start hands and voice</button>
+    <button id="camera" hidden>Hands: off</button>
+    <button id="voice" hidden>Voice: off</button>
+    <button id="hide" aria-controls="panel" aria-expanded="true">Hide panel</button>
   </div>
-  <p id="say" role="status" aria-live="polite">Drag the monster, or turn on your hands</p>
+  <p id="say" role="status" aria-live="polite">Drag the monster, or press Start and use your hands</p>
   <figure id="mirror" hidden>
     <video id="video" playsinline muted></video>
     <canvas id="bones" width="320" height="240"></canvas>
@@ -36,7 +39,7 @@
   </figure>
   <nav id="tools" aria-label="Tools"></nav>
 </main>
-<aside>
+<aside id="panel">
   <div role="tablist" aria-label="Panels">
     <button role="tab" id="tab-hands" aria-controls="hands" aria-selected="true">Hands</button>
     <button role="tab" id="tab-models" aria-controls="models" aria-selected="false">Models</button>
