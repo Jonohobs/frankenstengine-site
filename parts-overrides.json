@@ -181,6 +181,7 @@
     },
     "FLUX open weights (schnell / FLUX.2 dev)": {
       "name": "FLUX.2 [klein] 4B",
+      "group": "Image & Creative",
       "url": "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B",
       "free_tier": "Apache 2.0 open weights, needs about 13GB of video memory.",
       "best_for": "Fast local images with clean commercial rights.",
@@ -200,6 +201,24 @@
     "LM Studio": {
       "best_for": "The friendliest way to find, download and compare local models.",
       "gotchas": "Closed source, though free for personal and work use. Heavier than running llama.cpp directly."
+    },
+    "Remotion (programmatic video)": {
+      "group": "Video",
+      "free_tier": "Free, including commercial use, for individuals, non-profits and companies of up to 3 people. Source available.",
+      "best_for": "Programmatic video in React: trailers, captions and cuts driven by data.",
+      "gotchas": "Not OSI open source. Larger companies need a paid licence. Rendering needs headless Chrome and plenty of CPU.",
+      "checked": "2026-12-29",
+      "name": "Remotion"
+    },
+    "Theatre.js (animation sequencing)": {
+      "name": "Theatre.js",
+      "url": "https://www.theatrejs.com",
+      "free_tier": "Open source, Apache 2.0.",
+      "best_for": "A sequencing timeline for any JavaScript animation. Pairs with Three.js and React Three Fiber.",
+      "gotchas": "Development has slowed since 2024. Check it's still maintained before depending on it."
+    },
+    "OpenUSD (Pixar) pipeline tools": {
+      "drop": "covered by glTF + OpenUSD pipeline tools"
     }
   },
   "add": [
