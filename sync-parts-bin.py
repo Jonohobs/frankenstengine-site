@@ -111,7 +111,7 @@ def public_parts(feed):
         if hit:
             raise SystemExit(f"private note in {row['name']!r}: {hit.group(0)!r}. Reword it in parts-overrides.json.")
         clean.append(row)
-    return sorted(clean, key=lambda r: (GROUP_ORDER.index(r["group"]), -r["heat"]))
+    return clean
 
 def nice_date(iso):
     d = datetime.date.fromisoformat(iso)
@@ -169,6 +169,8 @@ def main():
         parts = json.loads((SITE / "parts.json").read_text())["parts"]
     else:
         parts = public_parts(feed)
+    # Ties go by name, so feed order never shows up as a diff.
+    parts.sort(key=lambda r: (GROUP_ORDER.index(r["group"]), -r["heat"], r["name"].lower()))
     idx = SITE / "index.html"
     src = idx.read_text()
     if START not in src:
