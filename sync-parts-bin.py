@@ -93,9 +93,13 @@ def public_parts(feed):
     book = json.loads((SITE / "parts-overrides.json").read_text())
     parts, used = [], set()
     for e in feed:
-        o = book["overrides"].get(e.get("name"), {})
+        # The feed sometimes tags names with a check date: match without it.
+        e["name"] = re.sub(r"\s*\(checked [\d-]+\)$", "", str(e.get("name", "")))
+        o = book["overrides"].get(e["name"], {})
         if "drop" in o: continue
+        if not o: print(f"  (feed wording used as is, nothing in parts-overrides.json: {e['name']})")
         e = {**e, **o}
+        if e["name"] in used: continue
         parts.append(e); used.add(e["name"])
     parts += [e for e in book["add"] if e["name"] not in used]
     clean = []
@@ -152,8 +156,9 @@ def llms_txt(parts):
         if not rows: continue
         lines += ["", f"## {g}", ""]
         for p in rows:
+            catch = f" Catch: {p['gotchas']}" if p["gotchas"] else ""
             tail = f" (checked {p['checked']})" if p["checked"] else ""
-            lines.append(f"- [{p['name']}]({p['url']}): heat {p['heat']}/5. {p['best_for']} Cost and licence: {p['free_tier']} Catch: {p['gotchas']}{tail}")
+            lines.append(f"- [{p['name']}]({p['url']}): heat {p['heat']}/5. {p['best_for']} Cost and licence: {p['free_tier']}{catch}{tail}")
     return "\n".join(lines) + "\n"
 
 def main():

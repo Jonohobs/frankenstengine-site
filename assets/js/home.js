@@ -89,7 +89,7 @@ try {
   // On wide screens the figure stands right of the copy; on phones, below it.
   stage = new Stage(canvas, first.id, {
     layout: (w, h) => innerWidth > 760
-      ? { shift: Math.min(0.24, 0.12 + w / h * 0.07), lift: 0.035, zoom: 1 }
+      ? { shift: Math.min(0.24, 0.12 + w / h * 0.07), lift: 0.055, zoom: 0.88 }
       : { zoom: (1.75 / (w / h)) / 2.5 * (w * 1.18 / h), lift: -(0.5 - (w * 0.6 + 185 * w / innerWidth) / h) }
   });
 } catch (e) { console.warn('3D view unavailable', e); }
