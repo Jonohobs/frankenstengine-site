@@ -1,0 +1,706 @@
+// The battle itself: no graphics, no DOM. main.js steps it, view.js draws it, tests run it headless.
+//
+// Two roles act on it, and either can be a person or the computer:
+//   a commander gives a team orders (train, orderMove, orderAttack, ...);
+//   a pilot drives one unit directly (possess, drive, shoot, use, ...).
+// Any number of pilots can be in at once, and every call names its team or unit,
+// so a networked game only has to carry these calls.
+import {
+  UNITS, TEAMS, POINTS, BUILDINGS, OBSTACLES, UNIT_CAP, POINT_INCOME, CAPTURE_TIME, CAPTURE_RADIUS, HALF, STEP,
+  HEROES, HERO_RETURN,
+} from './data.js';
+
+export const other = (team) => (team === 'A' ? 'B' : 'A');
+const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+function rng(seed) { // mulberry32
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** How far along a ray (0..max) it enters a box standing on the ground, or null. */
+export function rayBox(o, d, box, max) {
+  let near = 0, far = max;
+  const lo = [box.x - box.w / 2, 0, box.z - box.d / 2];
+  const hi = [box.x + box.w / 2, box.h, box.z + box.d / 2];
+  const from = [o.x, o.y, o.z], dir = [d.x, d.y, d.z];
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(dir[i]) < 1e-9) {
+      if (from[i] < lo[i] || from[i] > hi[i]) return null;
+      continue;
+    }
+    let a = (lo[i] - from[i]) / dir[i], b = (hi[i] - from[i]) / dir[i];
+    if (a > b) [a, b] = [b, a];
+    near = Math.max(near, a);
+    far = Math.min(far, b);
+    if (near > far) return null;
+  }
+  return near;
+}
+
+/** Same for an upright cylinder, treated as a disc in plan with a height check. */
+export function rayCylinder(o, d, c, radius, height, max) {
+  const ox = o.x - c.x, oz = o.z - c.z;
+  const a = d.x * d.x + d.z * d.z;
+  if (a < 1e-9) return null;
+  const b = ox * d.x + oz * d.z;
+  const disc = b * b - a * (ox * ox + oz * oz - radius * radius);
+  if (disc < 0) return null;
+  const root = Math.sqrt(disc);
+  const enter = Math.max(0, (-b - root) / a), leave = (-b + root) / a;
+  if (leave < 0 || enter > max) return null;
+  const y0 = o.y + d.y * enter, y1 = o.y + d.y * leave;
+  if ((y0 > height && y1 > height) || (y0 < 0 && y1 < 0)) return null;
+  return enter;
+}
+
+/** n spots packed in rings around a point. */
+export function formation(n, spacing) {
+  const spots = [{ x: 0, z: 0 }];
+  for (let ring = 1; spots.length < n; ring++) {
+    for (let k = 0; k < ring * 6 && spots.length < n; k++) {
+      const a = (k / (ring * 6)) * Math.PI * 2;
+      spots.push({ x: Math.cos(a) * ring * spacing, z: Math.sin(a) * ring * spacing });
+    }
+  }
+  return spots;
+}
+
+export class Sim {
+  constructor({ nav, seed = 1, ai = ['B'], pay = {} }) {
+    this.nav = nav;
+    this.pay = { A: 1, B: 1, ...pay }; // income multipliers, for handicaps
+    this.random = rng(seed);
+    this.time = 0;
+    this.tick = 0;
+    this.nextId = 1;
+    this.units = new Map();
+    this.events = [];
+    this.winner = null;
+    this.pilots = new Map(); // unit id -> { ammo, reload }
+    this.fallen = []; // heroes waiting to come back
+    this.fields = []; // healing circles
+    this.points = POINTS.map((p, id) => ({ ...p, id, owner: null, claim: null, progress: 0 }));
+    this.teams = {};
+    for (const [key, t] of Object.entries(TEAMS)) {
+      this.teams[key] = { scrap: t.startScrap, income: 0, queue: [], rally: null, hq: null, lost: 0, killed: 0 };
+    }
+    for (const b of BUILDINGS) {
+      const u = this.spawn(b.type, b.team, b.x, b.z);
+      if (b.type === 'hq') this.teams[b.team].hq = u;
+    }
+    for (const team of ['A', 'B']) {
+      const s = team === 'A' ? 1 : -1;
+      this.teams[team].rally = { x: -28 * s, z: 27 * s };
+      const spots = formation(team === 'A' ? 4 : 7, 1.8);
+      for (const p of spots) this.spawn(TEAMS[team].trains[0], team, -28 * s + p.x, 27 * s + p.z);
+    }
+    HEROES.A.forEach((type, i) => this.spawn(type, 'A', -31.5 + i * 2.2, 18.5 + i * 2.2));
+    HEROES.B.forEach((type) => this.spawn(type, 'B', 31.5, -21));
+    this.ais = ai.map((team) => new Commander(this, team));
+  }
+
+  emit(type, data) { this.events.push({ type, ...data }); }
+  drain() { const e = this.events; this.events = []; return e; }
+
+  spawn(type, team, x, z) {
+    const def = UNITS[type];
+    const u = {
+      id: this.nextId++, type, def, team, x, z, hp: def.hp, yaw: team === 'A' ? 2.3 : -0.8, vx: 0, vz: 0,
+      order: { type: 'idle' }, guard: { x, z }, target: null, cooldown: this.random() * 0.4,
+      y: 0, vy: 0, leap: null, stunUntil: 0, rootUntil: 0, ready: { move: 0, power: 0 },
+      dest: null, stuck: 0, jam: 0, asideUntil: 0, hurtAt: -99, hurtBy: null, firedAt: -99, agent: null,
+    };
+    if (!def.building) {
+      const p = this.nav.closest(x, z) ?? { x, z };
+      u.x = p.x; u.z = p.z;
+      u.guard = { ...p };
+      u.agent = this.nav.add(p.x, p.z, def);
+    }
+    this.units.set(u.id, u);
+    return u;
+  }
+
+  /** Units that count towards the cap: everyone but heroes. */
+  recruits(team) { return this.army(team).filter((u) => !u.def.hero); }
+
+  army(team) { return [...this.units.values()].filter((u) => u.team === team && !u.def.building); }
+
+  // ---- orders ----
+
+  /** Queue a unit at a team's HQ. Returns why not, or null when it worked. */
+  train(team, type) {
+    const t = this.teams[team], def = UNITS[type];
+    if (!TEAMS[team].trains.includes(type) || this.winner) return 'unavailable';
+    if (t.scrap < def.cost) return 'scrap';
+    if (this.recruits(team).length + t.queue.length >= UNIT_CAP) return 'cap';
+    t.scrap -= def.cost;
+    t.queue.push({ type, left: def.trainTime });
+    return null;
+  }
+
+  cancel(team, index) {
+    const [item] = this.teams[team].queue.splice(index, 1);
+    if (item) this.teams[team].scrap += UNITS[item.type].cost;
+  }
+
+  /** kind: 'move' or 'amove' (fight anything met on the way). */
+  orderMove(ids, x, z, kind = 'move') {
+    const squad = this.movable(ids);
+    if (!squad.length) return;
+    const spacing = squad.some((u) => u.def.radius > 1) ? 3 : 1.7;
+    const spots = formation(squad.length, spacing).map((s) => ({ x: x + s.x, z: z + s.z }));
+    for (const spot of spots) {
+      let best = 0;
+      for (let i = 1; i < squad.length; i++) if (dist(squad[i], spot) < dist(squad[best], spot)) best = i;
+      const [u] = squad.splice(best, 1);
+      const p = this.nav.closest(clamp(spot.x), clamp(spot.z)) ?? this.nav.closest(clamp(x), clamp(z));
+      if (!p) continue;
+      u.order = { type: kind, ...p };
+      u.guard = p;
+      u.target = null;
+      u.stuck = 0;
+    }
+  }
+
+  orderAttack(ids, targetId) {
+    for (const u of this.movable(ids)) { u.order = { type: 'attack', id: targetId }; u.target = targetId; }
+  }
+
+  orderFollow(ids, leaderId) {
+    this.movable(ids).filter((u) => u.id !== leaderId).forEach((u, i) => {
+      const s = formation(ids.length + 1, 2.2)[i + 1] ?? { x: 0, z: 0 };
+      u.order = { type: 'follow', id: leaderId, dx: s.x, dz: s.z };
+    });
+  }
+
+  orderStop(ids) {
+    for (const u of this.movable(ids)) { u.order = { type: 'idle' }; u.guard = { x: u.x, z: u.z }; u.target = null; this.halt(u); }
+  }
+
+  movable(ids) {
+    return ids.map((id) => this.units.get(id)).filter((u) => u && !u.def.building && !this.pilots.has(u.id));
+  }
+
+  // ---- piloting a unit by hand ----
+
+  possess(id) {
+    const u = this.units.get(id);
+    if (!u?.def.hands || this.winner || this.pilots.has(id)) return false;
+    this.pilots.set(id, { ammo: u.def.hands.mag, reload: 0 });
+    u.order = { type: 'idle' };
+    u.target = null;
+    u.cooldown = 0;
+    this.halt(u);
+    u.agent.updateFlags = 0;
+    return true;
+  }
+
+  release(id) {
+    const u = this.units.get(id);
+    if (!this.pilots.delete(id) || !u) return;
+    u.agent.updateFlags = 7;
+    u.agent.maxSpeed = u.def.speed;
+    u.guard = { x: u.x, z: u.z };
+    u.dest = null;
+    this.halt(u);
+  }
+
+  /** The unit a pilot is driving, if they still are. */
+  piloted(id) { return this.pilots.has(id) ? this.units.get(id) : undefined; }
+
+  /** Walk: a direction (length 0..1), which way to face, and whether to sprint. */
+  drive(id, dx, dz, yaw, sprint = false) {
+    const u = this.piloted(id);
+    if (!u) return;
+    u.yaw = yaw;
+    const held = this.time < u.stunUntil || this.time < u.rootUntil;
+    const speed = held ? 0 : u.def.speed * (sprint && !u.def.hero ? 1.55 : 1.15);
+    u.dest = null;
+    u.heading = Math.hypot(dx, dz) > 0.1 ? { x: dx, z: dz } : null;
+    u.agent.maxSpeed = u.def.speed * 1.6;
+    u.agent.requestMoveVelocity({ x: dx * speed, y: 0, z: dz * speed });
+  }
+
+  jump(id) {
+    const u = this.piloted(id);
+    if (u && u.y === 0 && !u.leap) u.vy = 8.4;
+  }
+
+  reload(id) {
+    const u = this.piloted(id), p = this.pilots.get(id);
+    if (!u || !u.def.hands.mag || p.reload > 0 || p.ammo === u.def.hands.mag) return;
+    p.reload = u.def.hands.reload;
+    this.emit('reload', { id });
+  }
+
+  /** What a ray from a team's side runs into first: { at, unit }. */
+  trace(team, origin, dir, reach = 120) {
+    let best = reach, unit = null;
+    for (const o of OBSTACLES) { const t = rayBox(origin, dir, o, best); if (t !== null) best = t; }
+    if (dir.y < 0) best = Math.min(best, -origin.y / dir.y);
+    for (const e of this.units.values()) {
+      if (e.team === team) continue;
+      const from = { x: origin.x, y: origin.y - e.y, z: origin.z };
+      const t = rayCylinder(from, dir, e, e.def.radius * (e.def.building ? 0.85 : 1.1), e.def.height, best);
+      if (t !== null && t < best) { best = t; unit = e; }
+    }
+    return { unit, at: { x: origin.x + dir.x * best, y: origin.y + dir.y * best, z: origin.z + dir.z * best } };
+  }
+
+  /** Pull the trigger. A shot goes exactly where the ray points; returns whoever it hit. */
+  shoot(id, origin, dir) {
+    const u = this.piloted(id), p = this.pilots.get(id);
+    if (!u || u.cooldown > 0 || p.reload > 0 || this.time < u.stunUntil) return null;
+    const hands = u.def.hands;
+    if (hands.reach) return this.swing(u, dir);
+    if (p.ammo <= 0) { this.reload(id); return null; }
+    p.ammo--;
+    u.cooldown = hands.cooldown;
+    u.firedAt = this.time;
+    const { unit: hit, at: to } = this.trace(u.team, origin, dir);
+    this.emit('shot', { id, unit: u.type, team: u.team, to, hit: !!hit, hands: true });
+    if (hands.splash) this.explode(to, hands.splash, hands.damage, u, hit);
+    else if (hit) this.damage(hit, hands.damage, u);
+    if (p.ammo === 0) this.reload(id);
+    return hit;
+  }
+
+  /** A melee sweep: everyone in front and close enough. */
+  swing(u, dir) {
+    const { reach, arc, damage, cooldown } = u.def.hands;
+    u.cooldown = cooldown;
+    u.firedAt = this.time;
+    const face = Math.atan2(dir.x, dir.z);
+    let first = null;
+    for (const e of [...this.units.values()]) {
+      if (e.team === u.team || dist(u, e) - e.def.radius > reach) continue;
+      const off = Math.atan2(e.x - u.x, e.z - u.z) - face;
+      if (dist(u, e) > e.def.radius && Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) > arc) continue;
+      if (!this.clear(u, e)) continue;
+      first ??= e;
+      this.damage(e, damage, u);
+    }
+    this.emit('swing', { id: u.id, team: u.team, hit: !!first, reach, yaw: face });
+    return first;
+  }
+
+  // ---- hero abilities ----
+
+  /** Use an ability ('move' or 'power') towards a point on the ground. Returns whether it went off. */
+  use(id, slot, point) {
+    const u = this.units.get(id), a = u?.def.abilities?.[slot];
+    if (!a || this.time < u.ready[slot] || this.time < u.stunUntil || u.leap || this.winner) return false;
+    if (slot === 'move' && this.time < u.rootUntil) return false;
+    const d = Math.max(0.01, dist(u, point));
+    const k = Math.min(1, (a.reach ?? d) / d);
+    const at = { x: u.x + (point.x - u.x) * k, z: u.z + (point.z - u.z) * k };
+
+    if (slot === 'move') {
+      let to = at;
+      if (a.kind !== 'thread') { // along the ground: stop at the first rock
+        const from = { x: u.x, y: 1.2, z: u.z }, dir = { x: (at.x - u.x) / (d * k), y: 0, z: (at.z - u.z) / (d * k) };
+        let far = d * k;
+        for (const o of OBSTACLES) { const t = rayBox(from, dir, o, far); if (t !== null) far = Math.max(0, t - 1); }
+        to = { x: u.x + dir.x * far, z: u.z + dir.z * far };
+      }
+      to = this.nav.closest(clamp(to.x), clamp(to.z));
+      if (!to || dist(u, to) < 1) return false;
+      const time = dist(u, to) / a.speed;
+      u.leap = { from: { x: u.x, y: u.y, z: u.z }, to, t: 0, time, arc: a.arc * Math.min(1, dist(u, to) / 14), ability: a };
+      this.halt(u);
+    } else if (a.kind === 'jam') {
+      for (const e of this.near(u, a.radius, other(u.team))) {
+        if (e.type !== 'hq') this.stun(e, e.def.building ? a.time / 2 : a.time, u);
+      }
+    } else if (a.kind === 'redact') {
+      for (const e of this.near(at, a.radius, other(u.team))) if (!e.def.building) { this.stun(e, a.time, u); this.damage(e, a.damage, u); }
+    } else if (a.kind === 'web') {
+      for (const e of this.near(at, a.radius, other(u.team))) {
+        if (!e.def.building) { e.rootUntil = Math.max(e.rootUntil, this.time + a.time); this.halt(e); }
+        this.damage(e, a.damage, u);
+      }
+    } else if (a.kind === 'heal') {
+      at.x = u.x; at.z = u.z;
+      this.fields.push({ x: u.x, z: u.z, team: u.team, radius: a.radius, heal: a.heal, until: this.time + a.time });
+    }
+    u.ready[slot] = this.time + a.cooldown;
+    this.emit('ability', { id, team: u.team, kind: a.kind, slot, from: { x: u.x, z: u.z }, at: u.leap?.to ?? at, radius: a.radius, time: a.time });
+    return true;
+  }
+
+  near(p, radius, team) {
+    return [...this.units.values()].filter((e) => e.team === team && dist(e, p) - e.def.radius < radius);
+  }
+
+  stun(u, time, by) {
+    u.stunUntil = Math.max(u.stunUntil, this.time + time);
+    u.hurtBy = by.id;
+    this.halt(u);
+  }
+
+  /** When the computer plays a hero, when does it use its abilities? */
+  instinct(u, foe) {
+    const { move, power } = u.def.abilities;
+    if (this.time >= u.ready.power) {
+      if (power.kind === 'jam') {
+        const close = this.near(u, power.radius * 0.8, other(u.team)).filter((e) => e.type !== 'hq');
+        if (close.length > 2 || close.some((e) => e.def.radius > 1 || e.def.building)) this.use(u.id, 'power', u);
+      } else if (power.kind === 'web' || power.kind === 'redact') {
+        if (foe && !foe.def.building && dist(u, foe) < power.reach && this.near(foe, power.radius, foe.team).length > 1) this.use(u.id, 'power', foe);
+      } else if (power.kind === 'heal') {
+        const hurt = this.near(u, power.radius, u.team).filter((e) => !e.def.building).reduce((n, e) => n + e.def.hp - e.hp, 0);
+        if (hurt > 110) this.use(u.id, 'power', u);
+      }
+    }
+    if (this.time < u.ready.move || !foe) return;
+    if (move.kind === 'charge') {
+      if (dist(u, foe) > 5 && dist(u, foe) < move.reach && this.clear(u, foe)) this.use(u.id, 'move', foe);
+    } else if (u.hp < u.def.hp * 0.35 && this.time - u.hurtAt < 1) {
+      const d = dist(u, foe) || 1; // straight away from the danger
+      this.use(u.id, 'move', { x: u.x + ((u.x - foe.x) / d) * 20, z: u.z + ((u.z - foe.z) / d) * 20 });
+    }
+  }
+
+  // ---- the clock ----
+
+  step(dt) {
+    if (this.winner) return;
+    this.time += dt;
+    this.tick++;
+    this.economy(dt);
+    this.capture(dt);
+    this.mend(dt);
+    for (const u of this.units.values()) this.think(u, dt);
+    this.nav.update(dt);
+    for (const u of this.units.values()) if (u.agent) this.follow(u);
+    if (this.tick % 15 === 0) for (const ai of this.ais) ai.update();
+  }
+
+  economy(dt) {
+    for (const [key, t] of Object.entries(this.teams)) {
+      t.income = (TEAMS[key].income + this.points.filter((p) => p.owner === key).length * POINT_INCOME) * this.pay[key];
+      t.scrap += t.income * dt;
+      const job = t.queue[0];
+      if (!job || (job.left -= dt) > 0) continue;
+      t.queue.shift();
+      const s = key === 'A' ? 1 : -1;
+      const u = this.spawn(job.type, key, t.hq.x + 5.5 * s, t.hq.z - 5.5 * s);
+      this.orderMove([u.id], t.rally.x + (this.random() - 0.5) * 5, t.rally.z + (this.random() - 0.5) * 5, 'amove');
+      this.emit('trained', { id: u.id, team: key, unit: job.type });
+    }
+  }
+
+  /** Healing circles, and heroes coming back. */
+  mend(dt) {
+    this.fields = this.fields.filter((f) => this.time < f.until);
+    for (const f of this.fields) {
+      for (const u of this.near(f, f.radius, f.team)) if (!u.def.building) u.hp = Math.min(u.def.hp, u.hp + f.heal * dt);
+    }
+    this.fallen = this.fallen.filter((h) => {
+      if (this.time < h.at) return true;
+      const s = h.team === 'A' ? 1 : -1, hq = this.teams[h.team].hq;
+      const u = this.spawn(h.type, h.team, hq.x + 5.5 * s, hq.z - 5.5 * s);
+      this.emit('returned', { id: u.id, team: h.team, unit: h.type });
+      return false;
+    });
+  }
+
+  capture(dt) {
+    for (const p of this.points) {
+      let a = 0, b = 0;
+      for (const u of this.units.values()) {
+        if (u.def.building || dist(u, p) > CAPTURE_RADIUS) continue;
+        if (u.team === 'A') a++; else b++;
+      }
+      p.contested = a > 0 && b > 0;
+      if (p.contested) continue;
+      const team = a ? 'A' : b ? 'B' : null;
+      if (!team || team === p.owner) { p.progress = Math.max(0, p.progress - dt); continue; }
+      if (p.claim !== team) { p.claim = team; p.progress = 0; }
+      p.progress += dt * Math.min(2, 0.8 + 0.2 * (a + b));
+      if (p.progress >= CAPTURE_TIME) {
+        p.owner = team;
+        p.progress = 0;
+        this.emit('captured', { point: p.id, team, name: p.name });
+      }
+    }
+  }
+
+  think(u, dt) {
+    u.cooldown = Math.max(0, u.cooldown - dt);
+    if (this.time - u.hurtAt > 4 && u.hp < u.def.hp && !u.def.building && dist(u, this.teams[u.team].hq) < 13) {
+      u.hp = Math.min(u.def.hp, u.hp + 5 * dt);
+    }
+    const p = this.pilots.get(u.id);
+    if (p) {
+      if (p.reload > 0 && (p.reload -= dt) <= 0) { p.reload = 0; p.ammo = u.def.hands.mag; }
+      return;
+    }
+    if (!u.def.range || u.leap) return;
+    if (this.time < u.stunUntil) { this.halt(u); return; }
+    const look = (this.tick + u.id) % 6 === 0;
+    const o = u.order;
+
+    if (o.type === 'attack') {
+      const t = this.units.get(o.id);
+      if (t) {
+        if (u.def.hero && (this.tick + u.id) % 15 === 0) this.instinct(u, t);
+        return this.engage(u, t);
+      }
+      u.order = { type: 'idle' };
+      u.guard = { x: u.x, z: u.z };
+      u.target = null;
+    }
+
+    let t = this.units.get(u.target);
+    if (look || !t) {
+      const sight = u.def.building ? u.def.range : Math.max(u.def.range + 3, 15);
+      if (look) t = this.pick(u, sight, t);
+      u.target = t?.id ?? null;
+    }
+    if (u.def.hero && (this.tick + u.id) % 15 === 0) this.instinct(u, t);
+
+    if (o.type === 'idle' || o.type === 'amove') {
+      if (t && (o.type === 'amove' || u.def.building || dist(t, u.guard) < Math.max(u.def.range + 9, 16))) return this.engage(u, t);
+      if (u.def.building) return;
+      // Shot at from out of sight: go and deal with it.
+      const by = this.units.get(u.hurtBy);
+      if (o.type === 'idle' && by && this.time - u.hurtAt < 2 && dist(by, u.guard) < 32) return this.engage(u, by);
+      if (o.type === 'idle') {
+        if (this.time < u.asideUntil) return;
+        if (dist(u, u.guard) > 2.5) this.go(u, u.guard); else this.halt(u);
+        return;
+      }
+    }
+
+    // Moving under orders: keep going, take shots of opportunity.
+    if (o.type === 'follow') {
+      const lead = this.units.get(o.id);
+      if (!lead) { u.order = { type: 'idle' }; u.guard = { x: u.x, z: u.z }; return; }
+      const spot = { x: lead.x + o.dx, z: lead.z + o.dz };
+      if (dist(u, spot) > 3) this.go(u, spot); else this.halt(u);
+    } else {
+      this.go(u, o);
+      if (Math.hypot(u.vx, u.vz) < 0.4) u.stuck += dt; else u.stuck = 0;
+      if (dist(u, o) < 0.9 || (u.stuck > 0.8 && dist(u, o) < 5) || u.stuck > 4) {
+        u.order = { type: 'idle' };
+        u.guard = { x: u.x, z: u.z };
+        u.stuck = 0;
+        this.halt(u);
+      }
+    }
+    if (t && this.inRange(u, t) && this.clear(u, t)) this.fire(u, t);
+  }
+
+  /** The best enemy to shoot at: near, visible, and preferably the one already being shot. */
+  pick(u, sight, current) {
+    let best = null, score = Infinity;
+    for (const e of this.units.values()) {
+      if (e.team === u.team) continue;
+      const d = dist(u, e) - e.def.radius;
+      if (d > sight) continue;
+      const open = this.clear(u, e);
+      if (u.def.building && !open) continue;
+      const s = d + (e.type === 'hq' ? 8 : 0) + (open ? 0 : 12) - (e === current ? 3 : 0);
+      if (s < score) { score = s; best = e; }
+    }
+    return best;
+  }
+
+  inRange(u, t) { return dist(u, t) - t.def.radius - (u.def.melee ? u.def.radius : 0) <= u.def.range; }
+
+  /** Is there open ground between two units? */
+  clear(a, b) {
+    const d = dist(a, b);
+    if (d < 0.01) return true;
+    const from = { x: a.x, y: 1.2, z: a.z };
+    const dir = { x: (b.x - a.x) / d, y: 0, z: (b.z - a.z) / d };
+    return OBSTACLES.every((o) => rayBox(from, dir, o, d) === null);
+  }
+
+  engage(u, t) {
+    u.target = t.id;
+    if (this.inRange(u, t) && this.clear(u, t)) {
+      this.halt(u);
+      this.fire(u, t);
+    } else if (!u.def.building) this.go(u, t);
+  }
+
+  fire(u, t) {
+    u.yaw = Math.atan2(t.x - u.x, t.z - u.z);
+    if (u.cooldown > 0) return;
+    u.cooldown = u.def.cooldown * (0.9 + this.random() * 0.2);
+    u.firedAt = this.time;
+    const far = Math.min(1, dist(u, t) / u.def.range);
+    const moving = Math.hypot(u.vx, u.vz) > 1 ? 0.6 : 1;
+    // Someone dodging by hand is harder to hit than someone marching.
+    const dodge = t.leap ? 0.25 : this.pilots.has(t.id) && Math.hypot(t.vx, t.vz) > 3 ? 0.6 : 1;
+    const hit = u.def.melee || this.random() < u.def.accuracy * moving * dodge * (1 - 0.35 * far) + (t.def.building ? 0.3 : 0);
+    const miss = hit ? 0.2 : 1.6;
+    const to = {
+      x: t.x + (this.random() - 0.5) * miss,
+      y: t.y + t.def.height * (0.4 + this.random() * 0.3),
+      z: t.z + (this.random() - 0.5) * miss,
+    };
+    this.emit('shot', { id: u.id, unit: u.type, team: u.team, to, hit });
+    if (u.def.splash) this.explode(to, u.def.splash, u.def.damage, u, hit ? t : null);
+    else if (hit) this.damage(t, u.def.damage, u);
+  }
+
+  explode(at, radius, damage, by, direct) {
+    this.emit('blast', { at, radius });
+    for (const e of [...this.units.values()]) {
+      if (e.team === by.team) continue;
+      if (e === direct) { this.damage(e, damage, by); continue; }
+      const d = dist(e, at) - e.def.radius;
+      if (d < radius) this.damage(e, damage * 0.6 * (1 - Math.max(0, d) / radius), by);
+    }
+  }
+
+  damage(u, amount, by) {
+    if (!this.units.has(u.id)) return;
+    u.hp -= amount;
+    u.hurtAt = this.time;
+    u.hurtBy = by?.id ?? null;
+    this.emit('hurt', { id: u.id, team: u.team, amount, by: by?.id });
+    if (u.hp > 0) return;
+    this.units.delete(u.id);
+    this.pilots.delete(u.id);
+    if (u.def.hero) this.fallen.push({ type: u.type, team: u.team, id: u.id, at: this.time + HERO_RETURN });
+    if (u.agent) this.nav.remove(u.agent);
+    this.teams[u.team].lost++;
+    this.teams[other(u.team)].killed++;
+    this.emit('died', { id: u.id, team: u.team, unit: u.type, by: by?.id, x: u.x, z: u.z });
+    if (u.type === 'hq') { this.winner = other(u.team); this.emit('over', { winner: this.winner }); }
+  }
+
+  // ---- feet ----
+
+  go(u, to) {
+    if (this.time < u.rootUntil) { this.halt(u); return; }
+    if (u.dest && dist(u.dest, to) < 0.7) return;
+    const p = this.nav.closest(clamp(to.x), clamp(to.z));
+    if (!p) return;
+    u.dest = { x: to.x, z: to.z };
+    u.agent.requestMoveTarget({ x: p.x, y: 0, z: p.z });
+  }
+
+  /** Charging, swinging on a thread or phasing: off the crowd's rails until landing. */
+  fly(u) {
+    const l = u.leap;
+    l.t = Math.min(1, l.t + STEP / l.time);
+    u.vx = u.vz = 0;
+    u.x = l.from.x + (l.to.x - l.from.x) * l.t;
+    u.z = l.from.z + (l.to.z - l.from.z) * l.t;
+    u.y = l.from.y * (1 - l.t) + l.arc * 4 * l.t * (1 - l.t);
+    if (l.t < 1) return;
+    u.leap = null;
+    u.y = u.vy = 0;
+    u.agent.teleport({ x: l.to.x, y: 0, z: l.to.z });
+    u.dest = null;
+    if (!this.pilots.has(u.id)) u.guard = u.order.type === 'idle' ? { x: u.x, z: u.z } : u.guard;
+    if (l.ability.damage) this.explode({ x: u.x, y: 0.6, z: u.z }, l.ability.radius, l.ability.damage / 0.6, u);
+  }
+
+  /** Idle comrades standing in the way step to one side. */
+  squeezePast(u) {
+    const want = u.agent.desiredVelocity();
+    const l = Math.hypot(want.x, want.z);
+    if (l < 0.1) return;
+    const fx = want.x / l, fz = want.z / l;
+    for (const v of this.units.values()) {
+      if (v.team !== u.team || v === u || !v.agent || v.dest || this.pilots.has(v.id)) continue;
+      const dx = v.x - u.x, dz = v.z - u.z;
+      if (Math.hypot(dx, dz) > u.def.radius + v.def.radius + 1.2 || dx * fx + dz * fz < 0) continue;
+      const side = dz * fx - dx * fz >= 0 ? 1 : -1;
+      const reach = u.def.radius + v.def.radius + 1;
+      this.go(v, { x: v.x - fz * side * reach, z: v.z + fx * side * reach });
+      v.asideUntil = this.time + 0.9;
+    }
+  }
+
+  halt(u) {
+    if (!u.agent || u.dest === false) return;
+    u.dest = false;
+    u.agent.requestMoveVelocity({ x: 0, y: 0, z: 0 });
+  }
+
+  follow(u) {
+    if (u.leap) return this.fly(u);
+    if (u.vy || u.y) {
+      u.vy -= 22 * STEP;
+      u.y = Math.max(0, u.y + u.vy * STEP);
+      if (u.y === 0) u.vy = 0;
+    }
+    const p = u.agent.position(), v = u.agent.velocity();
+    u.x = p.x; u.z = p.z; u.vx = v.x; u.vz = v.z;
+    if (u.dest && Math.hypot(v.x, v.z) < 0.5) {
+      if (++u.jam % 12 === 0) this.squeezePast(u);
+    } else u.jam = 0;
+    if (!this.pilots.has(u.id) && Math.hypot(v.x, v.z) > 0.6 && this.time - u.firedAt > 0.5) {
+      const want = Math.atan2(v.x, v.z);
+      u.yaw += Math.atan2(Math.sin(want - u.yaw), Math.cos(want - u.yaw)) * 0.25;
+    }
+  }
+}
+
+const clamp = (v) => Math.max(-HALF + 1, Math.min(HALF - 1, v));
+
+/** Plays one side: takes points in squads, gathers a wave, attacks, comes home when hit. */
+class Commander {
+  constructor(sim, team) {
+    this.sim = sim;
+    this.team = team;
+    this.wave = 6;
+    this.nextWave = 110;
+    this.plan = 0;
+  }
+
+  update() {
+    const { sim, team } = this;
+    const me = sim.teams[team], army = sim.army(team), recruits = sim.recruits(team);
+
+    if (!me.queue.length) {
+      const [basic, second, third] = TEAMS[team].trains;
+      const heavy = third ?? second;
+      if (!this.want) {
+        const r = sim.random();
+        this.want = sim.time > 80 && r < 0.3 ? heavy : third && r < 0.6 ? second : basic;
+      }
+      if (sim.train(team, this.want) === null) this.want = null;
+    }
+
+    if (sim.time - me.hq.hurtAt < 3) {
+      const thief = sim.units.get(me.hq.hurtBy);
+      const home = army.filter((u) => dist(u, me.hq) < 45);
+      if (thief && home.length) sim.orderMove(home.map((u) => u.id), thief.x, thief.z, 'amove');
+      return;
+    }
+
+    if (sim.time < this.plan) return;
+    this.plan = sim.time + 4;
+
+    if (sim.time > this.nextWave && recruits.length >= this.wave) {
+      const goal = sim.teams[other(team)].hq;
+      sim.orderMove(army.map((u) => u.id), goal.x, goal.z, 'amove');
+      this.wave = Math.min(16, this.wave + 2);
+      this.nextWave = sim.time + 60;
+      sim.emit('wave', { team, size: army.length });
+      return;
+    }
+
+    const idle = army.filter((u) => u.order.type === 'idle' && !sim.pilots.has(u.id));
+    const open = sim.points.filter((p) => p.owner !== team).sort((p, q) => dist(p, me.hq) - dist(q, me.hq));
+    if (!idle.length || !open.length) return;
+    for (let i = 0; i < idle.length; i += 4) {
+      const goal = open[(i / 4) % Math.min(open.length, 2)];
+      sim.orderMove(idle.slice(i, i + 4).map((u) => u.id), goal.x, goal.z, 'amove');
+    }
+  }
+}

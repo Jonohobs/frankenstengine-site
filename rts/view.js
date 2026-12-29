@@ -1,0 +1,599 @@
+// Draws the battle. Reads the sim, never changes it.
+import * as T from './vendor/three.js';
+import { OBSTACLES, HALF, CAPTURE_RADIUS, CAPTURE_TIME } from './data.js';
+
+export const ALLY = 0x22c55e;
+export const FOE = 0xef4444;
+const teamColor = (team) => (team === 'A' ? ALLY : team === 'B' ? FOE : 0x8d8aa8);
+
+const LOOK = {
+  saboteur: { model: 'soldier', height: 2, run: 'Run_Gun', idle: 'Idle_Shoot', shoot: 'Idle_Shoot', stride: 5.4, muzzle: [0.35, 1.05, 1.2] },
+  breaker: { model: 'mech', height: 3.1, run: 'Walk', idle: 'Idle', shoot: 'Shoot_Big', stride: 3, muzzle: [0.9, 2.4, 1.1] },
+  luddite: { model: 'ninja_brute', height: 2.5, run: 'Run', idle: 'Idle', shoot: 'Punch', stride: 5, muzzle: [0.4, 1.3, 1] },
+  spinner: { model: 'hooded_adventurer', height: 1.95, run: 'Run_Shoot', idle: 'Idle_Gun_Pointing', shoot: 'Idle_Gun_Shoot', stride: 6, muzzle: [0.2, 1.4, 1], gun: 'blaster_n' },
+  architect: { model: 'monarch', height: 2.05, run: 'Run_Shoot', idle: 'Idle_Gun_Pointing', shoot: 'Idle_Gun_Shoot', stride: 6, muzzle: [0.2, 1.45, 1], gun: 'blaster_d' },
+  editor: { model: 'robot_flyer_gun', height: 2.7, run: 'Run', idle: 'Idle', shoot: 'Shoot', death: 'Dead', stride: 4, muzzle: [0, 2, 1.2] },
+  sentry: { model: 'robot_gunner', height: 1.9, run: 'Run', idle: 'Idle', shoot: 'Shoot', stride: 5, muzzle: [0, 1.55, 1] },
+  stalker: { model: 'robot_walker', height: 1.6, run: 'Run', idle: 'Idle', shoot: 'Attack', stride: 6, muzzle: [0, 0.9, 0.9] },
+  warden: { model: 'robot_large', height: 2.6, run: 'Walk', idle: 'Idle', shoot: 'Shoot', stride: 2.6, muzzle: [0, 1.6, 1.2] },
+  turret: { model: 'turret_double', height: 2.1, muzzle: [0, 1.6, 1.3] },
+  hq: { model: 'hangar', height: 4 },
+};
+const PROPS = ['generator_large', 'generator', 'satellite_dish', 'barrels', 'rock_large', 'rock_tall', 'crystal_rock', 'blaster_d', 'blaster_h', 'blaster_n'];
+
+const ramp = new T.DataTexture(new Uint8Array([105, 185, 255]), 3, 1, T.RedFormat);
+ramp.minFilter = ramp.magFilter = T.NearestFilter;
+ramp.needsUpdate = true;
+export const toon = (color, extra) => new T.MeshToonMaterial({ color, gradientMap: ramp, ...extra });
+const glow = (color, opacity = 1, extra) => new T.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity === 1, ...extra });
+
+export class View {
+  constructor(canvas) {
+    this.renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = T.PCFShadowMap;
+    this.scene = new T.Scene();
+    this.scene.background = new T.Color(0x171030);
+    this.scene.fog = new T.Fog(0x2a1c4d, 60, 190);
+    this.camera = new T.PerspectiveCamera(50, 1, 0.05, 400);
+    this.scene.add(this.camera);
+    this.units = new Map();
+    this.fading = [];
+    this.fx = [];
+    this.models = {};
+    this.selected = new Set();
+    this.eyes = null; // the unit the player is driving
+    this.hidden = null; // the unit whose eyes we're behind
+    this.v = new T.Vector3();
+  }
+
+  async load(progress) {
+    const loader = new T.GLTFLoader();
+    loader.setMeshoptDecoder(T.MeshoptDecoder);
+    const names = [...new Set([...Object.values(LOOK).map((l) => l.model), ...PROPS])];
+    let done = 0;
+    await Promise.all(names.map(async (name) => {
+      const gltf = await loader.loadAsync(`assets/models/${name}.glb`);
+      this.models[name] = this.prepare(gltf);
+      progress(++done / names.length);
+    }));
+    this.buildWorld();
+  }
+
+  /** Toon-shade a model, and measure it so it can be scaled and stood on its own centre. */
+  prepare({ scene, animations }) {
+    const box = new T.Box3().setFromObject(scene, true);
+    const size = box.getSize(new T.Vector3());
+    const mid = box.getCenter(new T.Vector3());
+    const done = new Map();
+    scene.traverse((o) => {
+      if (!o.isMesh) return;
+      const m = o.material;
+      if (!done.has(m)) {
+        done.set(m, toon(m.color, { map: m.map, emissive: m.emissive, emissiveMap: m.emissiveMap, vertexColors: m.vertexColors, side: m.side }));
+      }
+      o.material = done.get(m);
+      o.castShadow = o.receiveShadow = true;
+      if (o.isSkinnedMesh) o.frustumCulled = false;
+    });
+    // Animated models already stand on their own feet; kit pieces have their origin at a corner.
+    if (!animations.length) scene.position.sub(new T.Vector3(mid.x, box.min.y, mid.z));
+    const root = new T.Group();
+    root.add(scene);
+    return { root, size, animations };
+  }
+
+  make(name, { height, fit, tint } = {}) {
+    const m = this.models[name];
+    const o = T.cloneSkinned(m.root);
+    if (fit) o.scale.set(fit[0] / m.size.x, fit[1] / m.size.y, fit[2] / m.size.z);
+    else if (height) o.scale.setScalar(height / m.size.y);
+    if (tint) o.traverse((c) => { if (c.isMesh) { c.material = c.material.clone(); c.material.color.multiply(new T.Color(tint)); } });
+    return o;
+  }
+
+  buildWorld() {
+    const s = this.scene;
+    s.add(new T.HemisphereLight(0xc9b8ff, 0x3b2a63, 1.7));
+    this.sun = new T.DirectionalLight(0xfff1dd, 2.6);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    this.sun.shadow.bias = -0.0006;
+    this.sun.shadow.normalBias = 0.14;
+    s.add(this.sun, this.sun.target);
+
+    const ground = new T.Mesh(new T.PlaneGeometry(HALF * 2, HALF * 2), toon(0xffffff, { map: groundTexture(this.renderer) }));
+    ground.rotation.x = -Math.PI / 2;
+    ground.receiveShadow = true;
+    const beyond = new T.Mesh(new T.CircleGeometry(230, 48), toon(0x2c2050));
+    beyond.rotation.x = -Math.PI / 2;
+    beyond.position.y = -0.08;
+    s.add(ground, beyond);
+
+    const sky = new T.Mesh(new T.SphereGeometry(300, 24, 12), new T.ShaderMaterial({
+      side: T.BackSide, depthWrite: false, fog: false,
+      vertexShader: 'varying float h; void main(){ h = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.); }',
+      fragmentShader: 'varying float h; void main(){ vec3 c = mix(vec3(.93,.42,.23), vec3(.36,.17,.5), smoothstep(-.02,.16,h)); c = mix(c, vec3(.06,.04,.16), smoothstep(.1,.6,h)); gl_FragColor = vec4(c,1.); }',
+    }));
+    s.add(sky);
+    const stars = new Float32Array(900);
+    for (let i = 0; i < stars.length; i += 3) {
+      const a = Math.random() * 6.283, e = 0.25 + Math.random() * 1.2;
+      stars.set([Math.cos(a) * Math.cos(e) * 280, Math.sin(e) * 280, Math.sin(a) * Math.cos(e) * 280], i);
+    }
+    s.add(new T.Points(new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(stars, 3)),
+      new T.PointsMaterial({ color: 0xe9ddff, size: 1.6, sizeAttenuation: false, fog: false })));
+
+    // Cover. Each piece fills the same box the sim uses for blocking shots.
+    OBSTACLES.forEach((o, i) => {
+      const g = new T.Group();
+      g.position.set(o.x, 0, o.z);
+      if (o.kind === 'rock') {
+        const long = Math.max(o.w, o.d) / Math.min(o.w, o.d) > 1.6;
+        const along = o.w >= o.d;
+        const parts = long ? [-0.25, 0.25] : [0];
+        parts.forEach((p, k) => {
+          const w = long && along ? o.w * 0.56 : o.w * 1.08, d = long && !along ? o.d * 0.56 : o.d * 1.08;
+          const r = this.make(k || i % 3 ? 'rock_tall' : 'crystal_rock', { fit: [w, o.h * (k ? 0.95 : 1.12), d] });
+          r.position.set(along ? p * o.w : 0, -0.1, along ? 0 : p * o.d);
+          if (o.flip) r.rotation.y = Math.PI;
+          g.add(r);
+        });
+      } else {
+        const color = o.flip ? 0x4a6bd8 : 0xf97316;
+        const body = new T.Mesh(new T.BoxGeometry(o.w, o.h, o.d), toon(color));
+        const band = new T.Mesh(new T.BoxGeometry(o.w + 0.08, o.h * 0.16, o.d + 0.08), toon(0x2b2740));
+        body.position.y = band.position.y = o.h / 2;
+        const lid = band.clone();
+        lid.position.y = o.h;
+        for (const m of [body, band, lid]) m.castShadow = m.receiveShadow = true;
+        const b = this.make('barrels', { height: 0.8 });
+        b.position.set(o.w * 0.15, o.h + 0.15, 0);
+        g.add(body, band, lid, b);
+      }
+      s.add(g);
+    });
+
+    // A ring of rock closes the arena.
+    for (let i = 0; i < 64; i++) {
+      const side = i % 4, t = ((Math.floor(i / 4) + 0.5) / 16 - 0.5) * 2 * (HALF + 5);
+      const h = 4 + ((i * 7) % 5) * 1.4;
+      const r = this.make(i % 5 ? 'rock_tall' : 'rock_large', { fit: [8.5, h, 6] });
+      const out = HALF + 2.6;
+      r.position.set(side === 0 ? t : side === 1 ? out : side === 2 ? t : -out, -0.2, side === 0 ? -out : side === 1 ? t : side === 2 ? out : t);
+      r.rotation.y = (side % 2 ? Math.PI / 2 : 0) + (i % 2 ? Math.PI : 0);
+      s.add(r);
+    }
+  }
+
+  /** Point the view at a (new) battle. */
+  bind(sim) {
+    for (const v of [...this.units.values(), ...this.fading]) this.scene.remove(v.root);
+    for (const f of this.fx) this.scene.remove(f.o);
+    this.units.clear(); this.fading = []; this.fx = [];
+    this.selected.clear();
+    this.hidden = null;
+    this.points?.forEach((p) => this.scene.remove(p.g));
+    this.sim = sim;
+    this.points = sim.points.map((p) => {
+      const g = new T.Group();
+      g.position.set(p.x, 0, p.z);
+      const mat = glow(0x8d8aa8, 0.85);
+      const ring = new T.Mesh(new T.RingGeometry(CAPTURE_RADIUS - 0.18, CAPTURE_RADIUS, 48), mat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.04;
+      const fillMat = glow(ALLY, 0.28);
+      const fill = new T.Mesh(new T.CircleGeometry(CAPTURE_RADIUS - 0.3, 48), fillMat);
+      fill.rotation.x = -Math.PI / 2;
+      fill.position.y = 0.03;
+      const dish = this.make('satellite_dish', { height: 2.2 });
+      const beam = new T.Mesh(new T.CylinderGeometry(0.12, 0.12, 9, 8), glow(0x8d8aa8, 0.4));
+      beam.position.y = 6;
+      g.add(ring, fill, dish, beam);
+      this.scene.add(g);
+      return { p, g, mat, fill, fillMat, dish, beam };
+    });
+  }
+
+  addUnit(u) {
+    const look = LOOK[u.type];
+    const root = new T.Group();
+    const model = this.make(look.model, { height: look.height, tint: u.type === 'hq' && u.team === 'B' ? 0x7f9cff : null });
+    root.add(model);
+    const color = teamColor(u.team);
+    const r = u.def.radius * 1.25;
+    const ring = new T.Mesh(new T.RingGeometry(r, r + 0.13, 32), glow(color, 0.55));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.05;
+    const bar = new T.Group();
+    const w = u.type === 'hq' ? 5 : Math.max(1.1, u.def.radius * 1.6);
+    const back = new T.Mesh(new T.PlaneGeometry(w, 0.16), glow(0x05050a, 0.75));
+    const fill = new T.Mesh(new T.PlaneGeometry(w, 0.16).translate(w / 2, 0, 0), glow(color, 0.99));
+    fill.position.set(-w / 2, 0, 0.01);
+    bar.add(back, fill);
+    bar.position.y = u.def.height + 0.55;
+    root.add(ring, bar);
+    const v = { u, root, model, ring, bar, fill, look, action: null, x: u.x, z: u.z, yaw: u.yaw };
+    if (look.gun) {
+      v.gun = this.make(look.gun, { height: 0.3 });
+      v.hand = model.getObjectByName('WristR') ?? model.getObjectByName('Wrist.R');
+      root.add(v.gun);
+    }
+    if (u.def.hero) {
+      const crown = new T.Mesh(PING, glow(color, 0.9));
+      crown.scale.setScalar(u.def.radius * 1.25 + 0.42);
+      crown.rotation.x = -Math.PI / 2;
+      crown.position.y = 0.05;
+      root.add(crown);
+      v.crown = crown;
+    }
+    if (u.type === 'hq') {
+      const extras = [['generator_large', 1.6, 4.4, 1.5], ['barrels', 0.9, 4.2, -2.4]];
+      for (const [name, height, x, z] of extras) { const e = this.make(name, { height }); e.position.set(x * 0.95, 0, z); root.add(e); }
+      v.dish = this.make('satellite_dish', { height: 1.7 });
+      v.dish.position.y = look.height - 0.1;
+      const lamp = new T.Mesh(new T.SphereGeometry(0.3, 10, 8), glow(color));
+      lamp.position.y = look.height + 1.9;
+      root.add(v.dish, lamp);
+    }
+    const { animations } = this.models[look.model];
+    if (animations.length) {
+      v.mixer = new T.AnimationMixer(model);
+      v.clips = Object.fromEntries(animations.map((a) => [a.name, v.mixer.clipAction(a)]));
+      this.play(v, look.idle);
+      v.mixer.update(Math.random());
+    }
+    root.position.set(u.x, 0, u.z);
+    this.scene.add(root);
+    this.units.set(u.id, v);
+    return v;
+  }
+
+  play(v, name, { once = false, speed = 1 } = {}) {
+    const next = v.clips?.[name];
+    if (!next) return;
+    next.timeScale = speed;
+    if (v.action === next && !once) return;
+    next.reset();
+    if (once) { next.setLoop(T.LoopOnce, 1); next.clampWhenFinished = true; }
+    if (v.action && v.action !== next) { next.play(); v.action.crossFadeTo(next, 0.12); } else next.play();
+    v.action = next;
+  }
+
+  muzzle(id, unit) {
+    const v = this.units.get(id);
+    const [x, y, z] = LOOK[unit].muzzle ?? [0, 1, 0];
+    const u = v?.u;
+    if (!u) return null;
+    const s = Math.sin(u.yaw), c = Math.cos(u.yaw);
+    return new T.Vector3(v.x + s * z - c * x, y + (v.y ?? 0), v.z + c * z + s * x);
+  }
+
+  // ---- effects ----
+
+  add(o, life, update) { this.scene.add(o); this.fx.push({ o, life, t: 0, update }); }
+
+  tracer(from, to, team, big) {
+    const len = from.distanceTo(to);
+    if (len < 0.5) return;
+    const m = new T.Mesh(BEAM, glow(team === 'A' ? 0xb7ffcb : 0xff9a8a, 0.95));
+    m.lookAt(this.v.subVectors(to, from));
+    const dash = Math.min(len, big ? 3 : 4);
+    m.scale.set(big ? 0.16 : 0.055, big ? 0.16 : 0.055, dash);
+    const dir = to.clone().sub(from).divideScalar(len);
+    this.add(m, Math.max(0.04, (len - dash) / 130), (f, k) => m.position.copy(from).addScaledVector(dir, dash / 2 + k * (len - dash)));
+    this.flash(from, big ? 0.5 : 0.24, team === 'A' ? 0xd8ffd0 : 0xffc0a8);
+  }
+
+  flash(at, size, color) {
+    const m = new T.Mesh(BALL, glow(color, 0.9));
+    m.position.copy(at);
+    this.add(m, 0.07, (f, k) => m.scale.setScalar(size * (1 - k * 0.6)));
+  }
+
+  sparks(at, color, n = 5, power = 4) {
+    if (this.eyes && this.camera.position.distanceTo(at) < 2.5) return; // not in the player's face
+    for (let i = 0; i < n; i++) {
+      const m = new T.Mesh(CUBE, glow(color, 0.95));
+      m.position.copy(at);
+      const v = new T.Vector3((Math.random() - 0.5) * power, Math.random() * power, (Math.random() - 0.5) * power);
+      const size = 0.06 + Math.random() * 0.1;
+      this.add(m, 0.35 + Math.random() * 0.3, (f, k, dt) => {
+        v.y -= 14 * dt;
+        m.position.addScaledVector(v, dt);
+        if (m.position.y < 0.05) { m.position.y = 0.05; v.multiplyScalar(0.3); }
+        m.scale.setScalar(size * (1 - k));
+      });
+    }
+  }
+
+  blast(at, radius) {
+    const m = new T.Mesh(BALL, glow(0xffa94d, 0.8));
+    m.position.set(at.x, Math.max(0.4, at.y), at.z);
+    this.add(m, 0.28, (f, k) => { m.scale.setScalar(radius * (0.3 + 0.6 * k)); m.material.opacity = 0.8 * (1 - k); });
+    this.sparks(m.position, 0xffc078, 8, 8);
+  }
+
+  ping(x, z, hostile) {
+    const m = new T.Mesh(PING, glow(hostile ? FOE : ALLY, 0.9));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.08, z);
+    this.add(m, 0.45, (f, k) => { m.scale.setScalar(1.8 - 1.3 * k); m.material.opacity = 0.9 * (1 - k); });
+  }
+
+  /** A flat disc on the ground that swells, holds and fades. */
+  disc(x, z, radius, color, time, opacity = 0.35) {
+    const m = new T.Mesh(DISC, glow(color, opacity, { side: T.DoubleSide }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(x, 0.07, z);
+    this.add(m, time, (f, k) => {
+      m.scale.setScalar(radius * Math.min(1, (f.t / 0.18)));
+      m.material.opacity = opacity * Math.min(1, (1 - k) * 5);
+    });
+  }
+
+  ability(e) {
+    const { kind, at, from, radius, time } = e;
+    const v = this.units.get(e.id);
+    if (kind === 'jam') {
+      this.disc(at.x, at.z, radius, 0xffe066, 0.6, 0.5);
+      const ring = new T.Mesh(BALL, glow(0xffe066, 0.35, { wireframe: true }));
+      ring.position.set(at.x, 0.5, at.z);
+      this.add(ring, 0.45, (f, k) => { ring.scale.setScalar(radius * k); ring.material.opacity = 0.5 * (1 - k); });
+    } else if (kind === 'web') {
+      this.disc(at.x, at.z, radius, 0xa5b4fc, time, 0.22);
+      for (let i = 0; i < 9; i++) {
+        const a = (i / 9) * Math.PI * 2;
+        this.thread(new T.Vector3(at.x, 1.6, at.z), new T.Vector3(at.x + Math.cos(a) * radius, 0.05, at.z + Math.sin(a) * radius), time);
+      }
+    } else if (kind === 'thread' && v) {
+      const end = new T.Vector3(at.x, 3, at.z);
+      this.thread(new T.Vector3(from.x, 1.4, from.z), end, 0.9, () => new T.Vector3(v.x, (v.y ?? 0) + 1.5, v.z));
+    } else if (kind === 'heal') {
+      this.disc(at.x, at.z, radius, 0x22d3ee, time, 0.3);
+      const wall = new T.Mesh(TUBE, glow(0x67e8f9, 0.2, { side: T.DoubleSide }));
+      wall.scale.set(radius, 1.4, radius);
+      wall.position.set(at.x, 0.7, at.z);
+      this.add(wall, time, (f, k) => { wall.material.opacity = 0.2 * Math.min(1, (1 - k) * 5) * (0.8 + 0.2 * Math.sin(f.t * 5)); });
+    } else if (kind === 'redact') {
+      const m = new T.Mesh(CUBE, glow(0x05050a, 0.9));
+      m.scale.set(radius * 1.8, 0.5, 0.5);
+      m.position.set(at.x, 3.4, at.z);
+      this.add(m, time, (f, k) => { m.material.opacity = 0.9 * Math.min(1, (1 - k) * 5); m.rotation.y += 0.004; });
+      this.disc(at.x, at.z, radius, FOE, time, 0.3);
+    } else {
+      for (let i = 0; i < 7; i++) {
+        const k = i / 6;
+        this.disc(from.x + (at.x - from.x) * k, from.z + (at.z - from.z) * k, 0.8, e.team === 'A' ? 0xfbbf24 : FOE, 0.25 + k * 0.3, 0.4);
+      }
+    }
+  }
+
+  thread(from, to, time, follow) {
+    const m = new T.Mesh(BEAM, glow(0xdfe3ff, 0.95));
+    this.add(m, time, (f, k) => {
+      const a = follow?.() ?? from, l = Math.max(0.01, a.distanceTo(to));
+      m.position.lerpVectors(a, to, 0.5);
+      m.lookAt(to);
+      m.scale.set(0.035, 0.035, l);
+      m.material.opacity = 0.95 * Math.min(1, (1 - k) * 4);
+    });
+  }
+
+  swing(e) {
+    const v = this.units.get(e.id);
+    if (!v) return;
+    v.shotAt = this.sim.time;
+    const m = new T.Mesh(SLASH, glow(0xffd8a0, 0.7, { side: T.DoubleSide }));
+    m.scale.setScalar(e.reach);
+    m.rotation.set(-Math.PI / 2, 0, e.yaw - Math.PI / 2 - 0.85);
+    m.position.set(v.x, 1.1, v.z);
+    this.add(m, 0.16, (f, k) => { m.material.opacity = 0.6 * (1 - k); m.position.x = v.x; m.position.z = v.z; });
+  }
+
+  /** React to what the sim says happened. */
+  event(e, eye) {
+    if (e.type === 'shot') {
+      const v = this.units.get(e.id);
+      if (!v) return;
+      const from = e.hands && eye ? eye.clone() : this.muzzle(e.id, e.unit);
+      const to = new T.Vector3(e.to.x, e.to.y, e.to.z);
+      v.shotAt = this.sim.time;
+      if (v.u.def.melee) { this.sparks(to, 0xffc0a8, 3); return; }
+      this.tracer(from, to, e.team, !!v.u.def.splash);
+      if (!v.u.def.splash) this.sparks(to, e.hit ? 0xffd9a0 : 0x8a7fb5, 3, 3);
+    } else if (e.type === 'blast') this.blast(e.at, e.radius);
+    else if (e.type === 'hurt') { const v = this.units.get(e.id); if (v) v.hurt = 0.12; }
+    else if (e.type === 'died') this.kill(e);
+    else if (e.type === 'ability') this.ability(e);
+    else if (e.type === 'swing') this.swing(e);
+  }
+
+  kill(e) {
+    const v = this.units.get(e.id);
+    if (!v) return;
+    this.units.delete(e.id);
+    this.selected.delete(e.id);
+    v.root.visible = true;
+    v.root.remove(v.ring, v.bar);
+    for (const extra of [v.gun, v.crown, v.cage]) if (extra) v.root.remove(extra);
+    const at = new T.Vector3(e.x, v.u.def.height / 2, e.z);
+    if (v.u.def.building || v.u.def.radius > 1) for (let i = 0; i < (e.unit === 'hq' ? 7 : 2); i++) {
+      this.blast({ x: at.x + (Math.random() - 0.5) * v.u.def.radius * 2, y: at.y, z: at.z + (Math.random() - 0.5) * v.u.def.radius * 2 }, v.u.def.radius * 1.6);
+    } else this.sparks(at, e.team === 'A' ? 0xff7b5a : 0x9fb8ff, 9, 6);
+    const fall = v.look.death ?? 'Death';
+    if (v.clips?.[fall]) this.play(v, fall, { once: true, speed: 1.4 });
+    v.t = 0;
+    this.fading.push(v);
+  }
+
+  // ---- every frame ----
+
+  frame(dt, alpha, now) {
+    const sim = this.sim;
+    for (const u of sim.units.values()) {
+      const v = this.units.get(u.id) ?? this.addUnit(u);
+      v.x = u.px === undefined ? u.x : u.px + (u.x - u.px) * alpha;
+      v.z = u.pz === undefined ? u.z : u.pz + (u.z - u.pz) * alpha;
+      v.y = u.py === undefined ? u.y : u.py + (u.y - u.py) * alpha;
+      v.root.position.set(v.x, v.y, v.z);
+      if (u.type !== 'hq') {
+        v.yaw += Math.atan2(Math.sin(u.yaw - v.yaw), Math.cos(u.yaw - v.yaw)) * Math.min(1, dt * 14);
+        v.model.rotation.y = v.yaw;
+      } else v.dish.rotation.y += dt * 0.6;
+      v.root.visible = this.hidden !== u.id;
+      const speed = Math.hypot(u.vx, u.vz);
+      if (v.mixer) {
+        const firing = sim.time - (v.shotAt ?? -9) < 0.45;
+        if (speed > 0.7) this.play(v, v.look.run, { speed: speed / v.look.stride });
+        else this.play(v, firing ? v.look.shoot : v.look.idle);
+        v.mixer.update(sim.time < u.stunUntil ? 0 : dt);
+      }
+      if (v.hand) {
+        v.hand.getWorldPosition(v.gun.position);
+        v.root.worldToLocal(v.gun.position);
+        v.gun.rotation.y = v.yaw + Math.PI;
+        v.gun.position.x += Math.sin(v.yaw) * 0.12;
+        v.gun.position.z += Math.cos(v.yaw) * 0.12;
+      }
+      const held = sim.time < u.stunUntil ? 0xffe066 : sim.time < u.rootUntil ? 0xa5b4fc : 0;
+      if (held && !v.cage) {
+        v.cage = new T.Mesh(CAGE, glow(held, 0.9, { wireframe: true }));
+        v.cage.scale.setScalar(u.def.radius * 1.5);
+        v.cage.position.y = u.def.height * 0.45;
+        v.root.add(v.cage);
+      } else if (!held && v.cage) { v.root.remove(v.cage); v.cage = null; }
+      if (v.cage) { v.cage.material.color.setHex(held); v.cage.rotation.y += dt * 3; }
+      const picked = this.selected.has(u.id);
+      v.ring.material.opacity = picked ? 1 : 0.4;
+      v.ring.scale.setScalar(picked ? 1.12 : 1);
+      const hp = u.hp / u.def.hp;
+      // On the ground, bars keep a readable size and get out of the way up close.
+      const near = this.eyes ? this.camera.position.distanceTo(v.root.position) : 99;
+      const self = this.eyes === u.id;
+      v.ring.visible = !self;
+      if (v.crown) v.crown.visible = !self;
+      v.bar.visible = !self && near > 3.5 && (picked || hp < 0.999);
+      v.bar.scale.setScalar(Math.min(1, near / 16));
+      if (v.bar.visible) {
+        v.fill.scale.x = Math.max(0.001, Math.min(1, hp));
+        v.bar.quaternion.copy(this.camera.quaternion);
+      }
+      if (v.hurt > 0) { v.hurt -= dt; v.model.position.x = Math.sin(now * 90) * 0.04; } else v.model.position.x = 0;
+    }
+    this.fading = this.fading.filter((v) => {
+      v.t += dt;
+      v.mixer?.update(dt);
+      if (v.t > 2) v.root.position.y -= dt * (v.u.type === 'hq' ? 1.6 : 0.9);
+      if (v.u.type === 'hq' && v.t < 2 && Math.random() < dt * 5) this.blast({ x: v.x + (Math.random() - 0.5) * 7, y: 2, z: v.z + (Math.random() - 0.5) * 7 }, 3);
+      if (v.t < 5) return true;
+      this.scene.remove(v.root);
+      return false;
+    });
+    this.fx = this.fx.filter((f) => {
+      f.t += dt;
+      if (f.t >= f.life) { this.scene.remove(f.o); f.o.material.dispose(); return false; }
+      f.update(f, f.t / f.life, dt);
+      return true;
+    });
+    for (const { p, mat, fill, fillMat, dish, beam } of this.points) {
+      mat.color.setHex(teamColor(p.owner));
+      beam.material.color.setHex(teamColor(p.owner));
+      fillMat.color.setHex(teamColor(p.claim));
+      fill.scale.setScalar(Math.max(0.001, p.owner === p.claim ? 0 : p.progress / CAPTURE_TIME));
+      dish.rotation.y += dt * (p.owner ? 1 : 0.2);
+    }
+  }
+
+  /** Keep the crisp part of the shadows where the player is looking. */
+  light(x, z, span) {
+    const step = 2;
+    x = Math.round(x / step) * step; z = Math.round(z / step) * step;
+    this.sun.target.position.set(x, 0, z);
+    this.sun.position.set(x + 34, 48, z + 22);
+    const c = this.sun.shadow.camera;
+    if (c.right !== span) {
+      c.left = c.bottom = -span; c.right = c.top = span; c.near = 1; c.far = 130;
+      c.updateProjectionMatrix();
+    }
+  }
+
+  resize(w, h) {
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  render() { this.renderer.render(this.scene, this.camera); }
+
+  /** Where a world point lands on screen, in CSS pixels; null when behind the camera. */
+  toScreen(x, y, z) {
+    const p = this.v.set(x, y, z).project(this.camera);
+    return p.z > 1 ? null : { x: (p.x + 1) / 2 * innerWidth, y: (1 - p.y) / 2 * innerHeight };
+  }
+
+  /** The ground under a screen position. */
+  toGround(sx, sy) {
+    const p = new T.Vector3((sx / innerWidth) * 2 - 1, 1 - (sy / innerHeight) * 2, 0.5).unproject(this.camera);
+    const o = this.camera.position, dir = p.sub(o);
+    if (dir.y > -1e-4) return null;
+    const t = -o.y / dir.y;
+    return { x: o.x + dir.x * t, z: o.z + dir.z * t };
+  }
+
+  /** The unit nearest a screen position, within reach. */
+  unitAt(sx, sy, filter = () => true) {
+    let best = null, near = Infinity;
+    for (const v of this.units.values()) {
+      if (!filter(v.u)) continue;
+      const mid = this.toScreen(v.x, v.u.def.height * 0.5, v.z);
+      const top = this.toScreen(v.x, v.u.def.height + v.u.def.radius * 0.5, v.z);
+      if (!mid || !top) continue;
+      const reach = Math.max(16, Math.hypot(top.x - mid.x, top.y - mid.y) * 1.25);
+      const d = Math.hypot(mid.x - sx, mid.y - sy);
+      if (d < reach && d / reach < near) { near = d / reach; best = v.u; }
+    }
+    return best;
+  }
+}
+
+const BEAM = new T.BoxGeometry(1, 1, 1);
+const BALL = new T.SphereGeometry(1, 12, 8);
+const CUBE = new T.BoxGeometry(1, 1, 1);
+const DISC = new T.CircleGeometry(1, 40);
+const TUBE = new T.CylinderGeometry(1, 1, 1, 40, 1, true);
+const CAGE = new T.IcosahedronGeometry(1, 1);
+const SLASH = new T.RingGeometry(0.35, 1, 24, 1, 0, 1.7);
+const PING = new T.RingGeometry(0.8, 1, 32);
+
+function groundTexture(renderer) {
+  const n = 2048, c = document.createElement('canvas');
+  c.width = c.height = n;
+  const g = c.getContext('2d');
+  g.fillStyle = '#4b3a78';
+  g.fillRect(0, 0, n, n);
+  for (let i = 0; i < 260; i++) {
+    const x = Math.random() * n, y = Math.random() * n, r = 30 + Math.random() * 150;
+    const b = g.createRadialGradient(x, y, 0, x, y, r);
+    const tone = i % 2 ? '96,72,146' : '58,44,98';
+    b.addColorStop(0, `rgba(${tone},.5)`);
+    b.addColorStop(1, `rgba(${tone},0)`);
+    g.fillStyle = b;
+    g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  for (let i = 0; i < 5000; i++) {
+    g.fillStyle = i % 2 ? '#6d57a333' : '#2f235266';
+    g.fillRect(Math.random() * n, Math.random() * n, 2 + Math.random() * 5, 2 + Math.random() * 3);
+  }
+  g.strokeStyle = '#a78bfa2b';
+  g.lineWidth = 2;
+  for (let i = 0; i <= 25; i++) {
+    const p = (i / 25) * n;
+    g.beginPath(); g.moveTo(p, 0); g.lineTo(p, n); g.moveTo(0, p); g.lineTo(n, p); g.stroke();
+  }
+  const t = new T.CanvasTexture(c);
+  t.colorSpace = T.SRGBColorSpace;
+  t.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  return t;
+}

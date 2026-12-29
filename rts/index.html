@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>RTS-FPS — Frankenstengine</title>
+<meta name="description" content="Command an army from overhead or fight as a hero on the ground. A browser game stitched together from open-source parts.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="stage" aria-label="Battlefield"></canvas>
+<div id="marquee" hidden></div>
+<div id="hurt"></div>
+
+<div id="hud" hidden>
+  <header id="top">
+    <div class="stat scrap"><b id="scrap">0</b><span>scrap <i id="income"></i></span></div>
+    <div class="stat"><b id="army">0</b><span>army</span></div>
+    <ol id="points" aria-label="Scrap points"></ol>
+    <div class="stat bar"><span>Your base</span><meter id="hqA" min="0" max="1" value="1"></meter></div>
+    <div class="stat bar foe"><span>Their base</span><meter id="hqB" min="0" max="1" value="1"></meter></div>
+    <div class="stat"><b id="clock">0:00</b><span>time</span></div>
+    <button id="sound" aria-pressed="true" title="Sound on or off (M)">Sound on</button>
+    <button id="pause" title="Pause (P)">Pause</button>
+  </header>
+
+  <p id="notice" role="status"></p>
+  <p id="tip"></p>
+
+  <div id="deck">
+    <canvas id="minimap" width="200" height="200" aria-label="Map: click to look there, right-click to send the squad"></canvas>
+    <section id="squad">
+      <div id="who">No one selected</div>
+      <div id="faces"></div>
+      <div class="row">
+        <button id="all">Whole army <kbd>E</kbd></button>
+        <button id="stop">Hold <kbd>X</kbd></button>
+        <button id="drop" class="go">Drop in <kbd>F</kbd></button>
+      </div>
+    </section>
+    <section id="train" aria-label="Train units"></section>
+  </div>
+</div>
+
+<div id="fps" hidden>
+  <div id="scope"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i></div>
+  <div id="hitmark">&times;</div>
+  <div id="signs"></div>
+  <b id="held"></b>
+  <div id="skills">
+    <button id="skill-move" class="skill"><b></b><kbd>Shift</kbd><i></i></button>
+    <button id="skill-power" class="skill"><b></b><kbd>E</kbd><i></i></button>
+  </div>
+  <div id="vitals"><meter id="hp" min="0" max="1" value="1"></meter><b id="ammo"></b><span id="weapon"></span></div>
+  <p id="keys"><kbd>WASD</kbd> move <kbd>Space</kbd> jump <kbd>R</kbd> reload <kbd>Right mouse</kbd> scope <kbd>V</kbd> camera <kbd>Q</kbd> squad on me <kbd>C</kbd> send squad there <kbd>F</kbd> <span class="c">overhead</span><span class="h">pause</span></p>
+  <button id="leave"><span class="c">Overhead</span><span class="h">Pause</span></button>
+</div>
+
+<main id="screen">
+  <div class="card">
+    <p class="kicker"><a href="/">Frankenstengine</a> / open build</p>
+    <h1 id="title">RTS-FPS</h1>
+    <p id="blurb">The Luddites against the Censorate's machines. Hold the scrap points, build an army and break their base. Run the war from above, or fight it on the ground.</p>
+    <button id="resume" class="go" hidden>Carry on</button>
+    <div id="roles">
+      <section>
+        <h2>Commander</h2>
+        <p>Train and move the whole army from overhead, and drop into any unit when you want to.</p>
+        <button id="start" class="go" disabled>Loading&hellip;</button>
+      </section>
+      <section>
+        <h2>Hero</h2>
+        <p>Pick one hero. The computer commands your army while you fight beside it.</p>
+        <div id="heroes"></div>
+      </section>
+    </div>
+    <details>
+      <summary>Controls</summary>
+      <dl id="controls">
+        <div><dt>Select</dt><dd>Click a unit, or drag a box. <kbd>E</kbd> takes the whole army</dd></div>
+        <div><dt>Send</dt><dd>Right-click the ground or an enemy. Double right-click to run without stopping</dd></div>
+        <div><dt>Look around</dt><dd><kbd>WASD</kbd> or arrows, scroll to zoom</dd></div>
+        <div><dt>Train</dt><dd><kbd>R</kbd> Saboteur, <kbd>T</kbd> Breaker</dd></div>
+        <div><dt>Groups</dt><dd><kbd>Shift</kbd>+<kbd>1</kbd> saves a squad, <kbd>1</kbd> calls it back</dd></div>
+        <div><dt>Drop in</dt><dd><kbd>F</kbd> puts you in the selected unit, <kbd>F</kbd> again brings you back</dd></div>
+        <div><dt>As a hero</dt><dd><kbd>Shift</kbd> and <kbd>E</kbd> are your abilities, <kbd>V</kbd> switches first and third person</dd></div>
+      </dl>
+      <dl id="touch">
+        <div><dt>Select</dt><dd>Tap a unit, or use Whole army</dd></div>
+        <div><dt>Send</dt><dd>Tap the ground or an enemy</dd></div>
+        <div><dt>Look around</dt><dd>Drag to move, pinch to zoom</dd></div>
+        <div><dt>On the ground</dt><dd>Left thumb walks, right thumb aims, and you attack when you're on target</dd></div>
+      </dl>
+    </details>
+    <p class="credit">Built from Three.js, Recast Navigation and models and sounds by Quaternius and Kenney. <a href="credits.html">Credits and licences</a></p>
+  </div>
+</main>
+<script type="module" src="main.js"></script>
+</body>
+</html>
