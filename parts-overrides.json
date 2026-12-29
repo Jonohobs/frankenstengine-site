@@ -11,7 +11,8 @@
     },
     "glTF + OpenUSD pipeline tools": {
       "url": "https://github.com/KhronosGroup/glTF",
-      "best_for": "Clean handoffs: glTF for web and game engines, USD for studio-grade scene interchange."
+      "best_for": "Clean handoffs: glTF for web and game engines, USD for studio-grade scene interchange.",
+      "free_tier": "All open source: Khronos glTF validator/sample tools, Blender's native glTF I/O, Pixar OpenUSD libraries + usdview, Apache 2.0."
     },
     "Hunyuan3D (Tencent, open weights)": {
       "name": "Hunyuan3D 2.1 (Tencent)",
@@ -48,7 +49,8 @@
       "url": "https://www.theatrejs.com",
       "free_tier": "Open source, Apache 2.0.",
       "best_for": "A sequencing timeline for any JavaScript animation. Pairs with Three.js and React Three Fiber.",
-      "gotchas": "Development has slowed since 2024. Check it's still maintained before depending on it."
+      "gotchas": "Development has slowed since 2024. Check it's still maintained before depending on it.",
+      "rating": 4
     },
     "Blender (rigging / Geometry Nodes / Grease Pencil)": {
       "name": "Blender",
@@ -70,7 +72,8 @@
     "ComfyUI + ControlNet (OpenPose/Depth)": {
       "group": "Image & Creative",
       "best_for": "The glue layer: pose-controlled character frames, depth-consistent backgrounds, and image, video and 3D models chained into one repeatable graph.",
-      "gotchas": "Custom nodes run arbitrary Python, so vet or containerise them. Needs a local GPU for serious throughput."
+      "gotchas": "Custom nodes run arbitrary Python, so vet or containerise them. Needs a local GPU for serious throughput.",
+      "url": "https://github.com/Comfy-Org/ComfyUI"
     },
     "Playwright MCP (microsoft/playwright-mcp)": {
       "name": "Playwright MCP (Microsoft)",
@@ -196,7 +199,8 @@
       "free_tier": "Free, open source and unlimited, bounded only by your hardware.",
       "best_for": "The easiest way to run a private model for your agent. Start with gemma4:12b on 16GB, or qwen3.8 on a 24GB card.",
       "gotchas": "Quality is capped by your memory. Set the context length to at least 64,000 tokens for coding agents. Cloud models are a separate service.",
-      "checked": "2026-12-29"
+      "checked": "2026-12-29",
+      "group": "Local Inference"
     },
     "LM Studio": {
       "best_for": "The friendliest way to find, download and compare local models.",
@@ -215,7 +219,8 @@
       "url": "https://www.theatrejs.com",
       "free_tier": "Open source, Apache 2.0.",
       "best_for": "A sequencing timeline for any JavaScript animation. Pairs with Three.js and React Three Fiber.",
-      "gotchas": "Development has slowed since 2024. Check it's still maintained before depending on it."
+      "gotchas": "Development has slowed since 2024. Check it's still maintained before depending on it.",
+      "rating": 4
     },
     "OpenUSD (Pixar) pipeline tools": {
       "drop": "covered by glTF + OpenUSD pipeline tools"
