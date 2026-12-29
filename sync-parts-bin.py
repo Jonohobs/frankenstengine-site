@@ -27,7 +27,8 @@ EXCLUDE = re.compile(r"hackathon|bount|affiliate|crm|outreach|prospect", re.I)
 
 GROUP_ORDER = ["3D & Mesh", "Animation & Motion", "Video", "Audio & Voice",
                "Image & Creative", "World & Terrain", "Local Inference",
-               "Agents & Testing", "Other Parts"]
+               "Agents & Testing", "Strategy & RTS", "Engines & Physics",
+               "Model & World Tools", "Playable Demos", "Other Parts"]
 URL = "https://frankenstengine.com"
 
 # Notes to self that must not reach the public page. The build stops on a match:

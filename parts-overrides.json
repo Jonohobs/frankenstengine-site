@@ -292,6 +292,276 @@
       "gotchas": "About 17GB of video memory, or under 3GB with the text encoder on the CPU. Exports NPZ, so you need a conversion step. The SMPL-X model is research only.",
       "rating": 4,
       "checked": "2026-12-29"
+    },
+    {
+      "name": "Hobman Industries flight demo",
+      "url": "https://hobmanindustries.com/flight-demo/",
+      "group": "Playable Demos",
+      "free_tier": "Free to play in the browser.",
+      "best_for": "Trying string-supported flight and telekinesis: drones and strings hold up the pilot and the cargo.",
+      "gotchas": "A concept visualisation, not a validated engineering or safety model.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Godot Open RTS",
+      "url": "https://github.com/lampe-games/godot-open-rts",
+      "group": "Strategy & RTS",
+      "free_tier": "MIT-licensed, free and open-source.",
+      "best_for": "A small, clean RTS in Godot 4 to learn from or use as a template: resources, land and air units, matches against AI.",
+      "gotchas": "Last commit January 2025; the project targets Godot 4.3.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "OpenRTS",
+      "url": "https://github.com/methusalah/OpenRTS",
+      "group": "Strategy & RTS",
+      "free_tier": "MIT-licensed, free and open-source.",
+      "best_for": "A 3D RTS engine with its own map editor.",
+      "gotchas": "Java and jMonkeyEngine 3. The authors call it unfinished.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Star Ruler 2",
+      "url": "https://github.com/BlindMindStudios/StarRuler2-Source",
+      "group": "Strategy & RTS",
+      "free_tier": "Source code is MIT-licensed.",
+      "best_for": "Studying a complete, large-scale space strategy game.",
+      "gotchas": "The art and 3D models are CC BY-NC: no commercial use. Last commit 2020.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Unciv",
+      "url": "https://github.com/yairm210/Unciv",
+      "group": "Strategy & RTS",
+      "free_tier": "MPL 2.0, free and open-source.",
+      "best_for": "Studying turn-based strategy rules and AI in an actively developed game.",
+      "gotchas": "MPL 2.0: changes you distribute to its files must stay open.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "OpenRA",
+      "url": "https://github.com/OpenRA/OpenRA",
+      "group": "Strategy & RTS",
+      "free_tier": "GPL v3, free and open-source.",
+      "best_for": "Studying how a mature classic-style RTS engine works.",
+      "gotchas": "GPL: a game that includes its code must be released under the GPL too.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Recoil",
+      "url": "https://github.com/beyond-all-reason/RecoilEngine",
+      "group": "Strategy & RTS",
+      "free_tier": "GPL, free and open-source.",
+      "best_for": "Studying large-scale RTS battles; it continues the Spring engine.",
+      "gotchas": "GPL: a game that includes its code must be released under the GPL too.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Rustfield",
+      "url": "https://github.com/Ruddle/rustfield",
+      "group": "Strategy & RTS",
+      "free_tier": "MIT-licensed, free and open-source.",
+      "best_for": "Seeing flow-field pathfinding work, for moving large groups of units.",
+      "gotchas": "A small demonstration in Rust. Last commit 2019.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "GDevelop",
+      "url": "https://github.com/4ian/GDevelop",
+      "group": "Engines & Physics",
+      "free_tier": "Engine and editor are MIT-licensed.",
+      "best_for": "Making a first game without writing code.",
+      "gotchas": "The GDevelop name and logo are not covered by the licence.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Bevy",
+      "url": "https://github.com/bevyengine/bevy",
+      "group": "Engines & Physics",
+      "free_tier": "MIT or Apache 2.0, free and open-source.",
+      "best_for": "Entity-component games written in Rust.",
+      "gotchas": "",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Jolt Physics",
+      "url": "https://github.com/jrouwe/JoltPhysics",
+      "group": "Engines & Physics",
+      "free_tier": "MIT-licensed, free and open-source.",
+      "best_for": "Rigid-body physics for 3D games.",
+      "gotchas": "A C++ library, so it needs an engine or bindings around it.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "PB-MPM",
+      "url": "https://github.com/electronicarts/pbmpm",
+      "group": "Engines & Physics",
+      "free_tier": "BSD 3-Clause, free and open-source.",
+      "best_for": "Particle-based material simulation on the GPU, in the browser.",
+      "gotchas": "Needs a WebGPU browser; the readme rules out Firefox and says it isn't tuned for mobile.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Frank Engine",
+      "url": "https://github.com/KilledByAPixel/FrankEngine",
+      "group": "Engines & Physics",
+      "free_tier": "MIT terms, free and open-source.",
+      "best_for": "A C++ game engine with a built-in level editor.",
+      "gotchas": "Uses DirectX; bundled third-party parts have their own licences.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Beehave",
+      "url": "https://github.com/bitbrain/beehave",
+      "group": "Engines & Physics",
+      "free_tier": "MIT-licensed, free and open-source.",
+      "best_for": "Behaviour trees for Godot characters and bosses, with a debug view.",
+      "gotchas": "",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "big-brain",
+      "url": "https://github.com/zkat/big-brain",
+      "group": "Engines & Physics",
+      "free_tier": "Apache 2.0, free and open-source.",
+      "best_for": "Utility AI for Bevy: units score their options and pick the best.",
+      "gotchas": "Check that it supports your Bevy version.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "glTF-Transform",
+      "url": "https://github.com/donmccurdy/glTF-Transform",
+      "group": "Model & World Tools",
+      "free_tier": "MIT-licensed, free and open-source.",
+      "best_for": "Shrinking and cleaning up glTF models before they go on the web.",
+      "gotchas": "",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "meshoptimizer",
+      "url": "https://github.com/zeux/meshoptimizer",
+      "group": "Model & World Tools",
+      "free_tier": "MIT-licensed, free and open-source.",
+      "best_for": "Simplifying and compressing meshes so they load and draw faster.",
+      "gotchas": "",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Spark",
+      "url": "https://github.com/sparkjsdev/spark",
+      "group": "Model & World Tools",
+      "free_tier": "MIT-licensed, free and open-source.",
+      "best_for": "Showing Gaussian splats next to ordinary models in Three.js.",
+      "gotchas": "",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "SuperSplat",
+      "url": "https://github.com/playcanvas/supersplat",
+      "group": "Model & World Tools",
+      "free_tier": "MIT-licensed; runs in the browser.",
+      "best_for": "Inspecting, editing and publishing Gaussian splats.",
+      "gotchas": "",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "XR Blocks",
+      "url": "https://github.com/google/xrblocks",
+      "group": "Model & World Tools",
+      "free_tier": "Apache 2.0, free and open-source.",
+      "best_for": "Prototyping VR and AR scenes with AI features.",
+      "gotchas": "",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Pascal Editor",
+      "url": "https://github.com/pascalorg/editor",
+      "group": "Model & World Tools",
+      "free_tier": "MIT-licensed; runs in the browser.",
+      "best_for": "Building levels, walls, roofs and rooms, by hand or through an agent.",
+      "gotchas": "Made for architecture, not game levels.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "ArtCraft",
+      "url": "https://github.com/storytold/artcraft",
+      "group": "Model & World Tools",
+      "free_tier": "MIT or Apache 2.0, free and open-source.",
+      "best_for": "Staging a scene in 2D or 3D before generating images and video from it.",
+      "gotchas": "The AI models you choose may have their own costs and terms.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "PhotoCraft",
+      "url": "https://github.com/storytold/photocraft",
+      "group": "Model & World Tools",
+      "free_tier": "MIT or Apache 2.0, free and open-source.",
+      "best_for": "Layered image editing, including PSD files, in an offline app.",
+      "gotchas": "",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Godot MCP",
+      "url": "https://github.com/Coding-Solo/godot-mcp",
+      "group": "Agents & Testing",
+      "free_tier": "MIT-licensed, free and open-source.",
+      "best_for": "Letting an agent launch the Godot editor, run projects and read debug output.",
+      "gotchas": "",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Blender MCP",
+      "url": "https://github.com/ahujasid/blender-mcp",
+      "group": "Agents & Testing",
+      "free_tier": "GPL v3 or later, free and open-source.",
+      "best_for": "Letting an agent work in Blender.",
+      "gotchas": "Up to version 2.3.4 it was MIT-licensed; from 2.4.0 it is GPL.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Three.js Skills",
+      "url": "https://github.com/CloudAI-X/threejs-skills",
+      "group": "Agents & Testing",
+      "free_tier": "MIT-licensed, free and open-source.",
+      "best_for": "Giving Claude Code current Three.js knowledge.",
+      "gotchas": "Pinned to a specific Three.js release, so match your version.",
+      "rating": 3,
+      "checked": "2026-12-29"
+    },
+    {
+      "name": "Three.js + ECS + TypeScript Skills",
+      "url": "https://github.com/Nice-Wolf-Studio/claude-skills-threejs-ecs-ts",
+      "group": "Agents & Testing",
+      "free_tier": "MIT-licensed, free and open-source.",
+      "best_for": "Claude Code skills for mobile-friendly Three.js games built from entities and components.",
+      "gotchas": "",
+      "rating": 3,
+      "checked": "2026-12-29"
     }
   ]
 }

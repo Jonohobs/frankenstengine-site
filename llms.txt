@@ -78,3 +78,42 @@
 ## Agents & Testing
 
 - [Playwright MCP (Microsoft)](https://github.com/microsoft/playwright-mcp): heat 5/5. Lets your agent play-test a web build: open it, look, fix, repeat. Cost and licence: Free, open source (Apache 2.0); npx @playwright/mcp@latest, no account needed Catch: Accessibility snapshots of big pages bloat context fast — scope to the element under iteration. Vision mode only pays off with coordinate-capable models. Keep it pointed at localhost/staging; an agent driving a logged-in production browser is a footgun.
+- [Blender MCP](https://github.com/ahujasid/blender-mcp): heat 3/5. Letting an agent work in Blender. Cost and licence: GPL v3 or later, free and open-source. Catch: Up to version 2.3.4 it was MIT-licensed; from 2.4.0 it is GPL. (checked 2026-12-29)
+- [Godot MCP](https://github.com/Coding-Solo/godot-mcp): heat 3/5. Letting an agent launch the Godot editor, run projects and read debug output. Cost and licence: MIT-licensed, free and open-source. (checked 2026-12-29)
+- [Three.js + ECS + TypeScript Skills](https://github.com/Nice-Wolf-Studio/claude-skills-threejs-ecs-ts): heat 3/5. Claude Code skills for mobile-friendly Three.js games built from entities and components. Cost and licence: MIT-licensed, free and open-source. (checked 2026-12-29)
+- [Three.js Skills](https://github.com/CloudAI-X/threejs-skills): heat 3/5. Giving Claude Code current Three.js knowledge. Cost and licence: MIT-licensed, free and open-source. Catch: Pinned to a specific Three.js release, so match your version. (checked 2026-12-29)
+
+## Strategy & RTS
+
+- [Godot Open RTS](https://github.com/lampe-games/godot-open-rts): heat 3/5. A small, clean RTS in Godot 4 to learn from or use as a template: resources, land and air units, matches against AI. Cost and licence: MIT-licensed, free and open-source. Catch: Last commit January 2025; the project targets Godot 4.3. (checked 2026-12-29)
+- [OpenRA](https://github.com/OpenRA/OpenRA): heat 3/5. Studying how a mature classic-style RTS engine works. Cost and licence: GPL v3, free and open-source. Catch: GPL: a game that includes its code must be released under the GPL too. (checked 2026-12-29)
+- [OpenRTS](https://github.com/methusalah/OpenRTS): heat 3/5. A 3D RTS engine with its own map editor. Cost and licence: MIT-licensed, free and open-source. Catch: Java and jMonkeyEngine 3. The authors call it unfinished. (checked 2026-12-29)
+- [Recoil](https://github.com/beyond-all-reason/RecoilEngine): heat 3/5. Studying large-scale RTS battles; it continues the Spring engine. Cost and licence: GPL, free and open-source. Catch: GPL: a game that includes its code must be released under the GPL too. (checked 2026-12-29)
+- [Rustfield](https://github.com/Ruddle/rustfield): heat 3/5. Seeing flow-field pathfinding work, for moving large groups of units. Cost and licence: MIT-licensed, free and open-source. Catch: A small demonstration in Rust. Last commit 2019. (checked 2026-12-29)
+- [Star Ruler 2](https://github.com/BlindMindStudios/StarRuler2-Source): heat 3/5. Studying a complete, large-scale space strategy game. Cost and licence: Source code is MIT-licensed. Catch: The art and 3D models are CC BY-NC: no commercial use. Last commit 2020. (checked 2026-12-29)
+- [Unciv](https://github.com/yairm210/Unciv): heat 3/5. Studying turn-based strategy rules and AI in an actively developed game. Cost and licence: MPL 2.0, free and open-source. Catch: MPL 2.0: changes you distribute to its files must stay open. (checked 2026-12-29)
+
+## Engines & Physics
+
+- [Beehave](https://github.com/bitbrain/beehave): heat 3/5. Behaviour trees for Godot characters and bosses, with a debug view. Cost and licence: MIT-licensed, free and open-source. (checked 2026-12-29)
+- [Bevy](https://github.com/bevyengine/bevy): heat 3/5. Entity-component games written in Rust. Cost and licence: MIT or Apache 2.0, free and open-source. (checked 2026-12-29)
+- [big-brain](https://github.com/zkat/big-brain): heat 3/5. Utility AI for Bevy: units score their options and pick the best. Cost and licence: Apache 2.0, free and open-source. Catch: Check that it supports your Bevy version. (checked 2026-12-29)
+- [Frank Engine](https://github.com/KilledByAPixel/FrankEngine): heat 3/5. A C++ game engine with a built-in level editor. Cost and licence: MIT terms, free and open-source. Catch: Uses DirectX; bundled third-party parts have their own licences. (checked 2026-12-29)
+- [GDevelop](https://github.com/4ian/GDevelop): heat 3/5. Making a first game without writing code. Cost and licence: Engine and editor are MIT-licensed. Catch: The GDevelop name and logo are not covered by the licence. (checked 2026-12-29)
+- [Jolt Physics](https://github.com/jrouwe/JoltPhysics): heat 3/5. Rigid-body physics for 3D games. Cost and licence: MIT-licensed, free and open-source. Catch: A C++ library, so it needs an engine or bindings around it. (checked 2026-12-29)
+- [PB-MPM](https://github.com/electronicarts/pbmpm): heat 3/5. Particle-based material simulation on the GPU, in the browser. Cost and licence: BSD 3-Clause, free and open-source. Catch: Needs a WebGPU browser; the readme rules out Firefox and says it isn't tuned for mobile. (checked 2026-12-29)
+
+## Model & World Tools
+
+- [ArtCraft](https://github.com/storytold/artcraft): heat 3/5. Staging a scene in 2D or 3D before generating images and video from it. Cost and licence: MIT or Apache 2.0, free and open-source. Catch: The AI models you choose may have their own costs and terms. (checked 2026-12-29)
+- [glTF-Transform](https://github.com/donmccurdy/glTF-Transform): heat 3/5. Shrinking and cleaning up glTF models before they go on the web. Cost and licence: MIT-licensed, free and open-source. (checked 2026-12-29)
+- [meshoptimizer](https://github.com/zeux/meshoptimizer): heat 3/5. Simplifying and compressing meshes so they load and draw faster. Cost and licence: MIT-licensed, free and open-source. (checked 2026-12-29)
+- [Pascal Editor](https://github.com/pascalorg/editor): heat 3/5. Building levels, walls, roofs and rooms, by hand or through an agent. Cost and licence: MIT-licensed; runs in the browser. Catch: Made for architecture, not game levels. (checked 2026-12-29)
+- [PhotoCraft](https://github.com/storytold/photocraft): heat 3/5. Layered image editing, including PSD files, in an offline app. Cost and licence: MIT or Apache 2.0, free and open-source. (checked 2026-12-29)
+- [Spark](https://github.com/sparkjsdev/spark): heat 3/5. Showing Gaussian splats next to ordinary models in Three.js. Cost and licence: MIT-licensed, free and open-source. (checked 2026-12-29)
+- [SuperSplat](https://github.com/playcanvas/supersplat): heat 3/5. Inspecting, editing and publishing Gaussian splats. Cost and licence: MIT-licensed; runs in the browser. (checked 2026-12-29)
+- [XR Blocks](https://github.com/google/xrblocks): heat 3/5. Prototyping VR and AR scenes with AI features. Cost and licence: Apache 2.0, free and open-source. (checked 2026-12-29)
+
+## Playable Demos
+
+- [Hobman Industries flight demo](https://hobmanindustries.com/flight-demo/): heat 3/5. Trying string-supported flight and telekinesis: drones and strings hold up the pilot and the cargo. Cost and licence: Free to play in the browser. Catch: A concept visualisation, not a validated engineering or safety model. (checked 2026-12-29)
