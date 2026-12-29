@@ -58,7 +58,7 @@ def group_of(e):
     if re.search(r"3d|mesh|sculpt|gltf|usd", blob): return "3D & Mesh"
     if re.search(r"video", blob): return "Video"
     if re.search(r"voice|tts|stt|speech|audio|whisper|music", blob): return "Audio & Voice"
-    if re.search(r"image|creative|flux|diffusion|art", blob): return "Image & Creative"
+    if re.search(r"image|creative|flux|diffusion|\bart", blob): return "Image & Creative"
     if re.search(r"geo|terrain|world.?building|map", blob): return "World & Terrain"
     if re.search(r"local|ollama|llama|inference|runtime", blob): return "Local Inference"
     return "Other Parts"
@@ -99,6 +99,7 @@ def public_parts(feed):
         if "drop" in o: continue
         if not o: print(f"  (feed wording used as is, nothing in parts-overrides.json: {e['name']})")
         e = {**e, **o}
+        e["free_tier"] = re.sub(r"\s*\((?:URL )?checked [\d-]+\)\.?\s*$", "", str(e.get("free_tier") or ""))
         if e["name"] in used: continue
         parts.append(e); used.add(e["name"])
     parts += [e for e in book["add"] if e["name"] not in used]

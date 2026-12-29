@@ -89,7 +89,7 @@
    "gotchas": "Development has slowed since 2024. Check it's still maintained before depending on it.",
    "checked": "",
    "group": "Animation & Motion",
-   "heat": 5
+   "heat": 4
   },
   {
    "name": "Rokoko Vision",
@@ -283,7 +283,7 @@
   },
   {
    "name": "ComfyUI + ControlNet (OpenPose/Depth)",
-   "url": "https://github.com/comfyanonymous/ComfyUI",
+   "url": "https://github.com/Comfy-Org/ComfyUI",
    "free_tier": "ComfyUI GPL and free; OpenPose/Depth/Lineart ControlNet weights free on Hugging Face for SD/SDXL/Flux-class models.",
    "best_for": "The glue layer: pose-controlled character frames, depth-consistent backgrounds, and image, video and 3D models chained into one repeatable graph.",
    "gotchas": "Custom nodes run arbitrary Python, so vet or containerise them. Needs a local GPU for serious throughput.",
