@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Slab: 3D modelling with your hands</title>
+<meta name="claude:search" content="A browser workbench for shaping 3D models with your bare hands and a webcam, or a mouse. Pinch to grab, pull clay, bend a robot's limbs, break models into pieces, say commands aloud, and save the result as a GLB file. Dark steel workshop look with orange clay.">
+<meta name="description" content="Pull clay, break models apart and puppet them with your bare hands. Needs only a webcam, or a mouse.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@700;900&family=Share+Tech+Mono&display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="importmap">
+{"imports":{
+  "three":"https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+  "three/addons/":"https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/",
+  "@mediapipe/tasks-vision":"https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.21/vision_bundle.mjs"
+}}
+</script>
+</head>
+<body>
+<main id="stagebox">
+  <canvas id="stage" tabindex="0" aria-label="3D stage. Drag a model to use the selected tool. Drag empty space to turn the view."></canvas>
+  <canvas id="gloves" aria-hidden="true"></canvas>
+  <div id="cursors" aria-hidden="true"></div>
+  <header>
+    <h1>The Slab</h1>
+    <a href="../">Frankenstengine</a>
+  </header>
+  <div id="start">
+    <button id="go" class="main">Start hands and voice</button>
+    <button id="camera" hidden>Hands: off</button>
+    <button id="voice" hidden>Voice: off</button>
+    <button id="hide" aria-controls="panel" aria-expanded="true">Hide panel</button>
+  </div>
+  <p id="say" role="status" aria-live="polite">Drag the monster, or press Start and use your hands</p>
+  <figure id="mirror" hidden>
+    <video id="video" playsinline muted></video>
+    <canvas id="bones" width="320" height="240"></canvas>
+    <figcaption id="seen">Show me a hand</figcaption>
+  </figure>
+  <nav id="tools" aria-label="Tools"></nav>
+</main>
+<aside id="panel">
+  <div role="tablist" aria-label="Panels">
+    <button role="tab" id="tab-hands" aria-controls="hands" aria-selected="true">Hands</button>
+    <button role="tab" id="tab-models" aria-controls="models" aria-selected="false">Models</button>
+    <button role="tab" id="tab-parts" aria-controls="parts" aria-selected="false">Tools</button>
+  </div>
+  <section role="tabpanel" id="hands" aria-labelledby="tab-hands"></section>
+  <section role="tabpanel" id="models" aria-labelledby="tab-models" hidden></section>
+  <section role="tabpanel" id="parts" aria-labelledby="tab-parts" hidden></section>
+</aside>
+<script type="module" src="main.js"></script>
+</body>
+</html>
