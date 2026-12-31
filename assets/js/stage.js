@@ -31,20 +31,6 @@ function floorTexture() {
   return new THREE.CanvasTexture(c);
 }
 
-// Every surface catches a thin light on its edges, so a figure always
-// separates from the backdrop, whatever colour it is.
-function edgeLight(material, colour) {
-  if (!material.isMeshStandardMaterial || material.transparent) return;
-  material.onBeforeCompile = shader => {
-    shader.uniforms.edgeColour = { value: colour };
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nuniform vec3 edgeColour;')
-      .replace('#include <opaque_fragment>', `float edge = pow(1.0 - saturate(dot(normalize(vViewPosition), normal)), 3.2);
-        outgoingLight += edgeColour * edge * smoothstep(-0.5, 0.7, normal.y + abs(normal.x) * 0.4);
-        #include <opaque_fragment>`);
-  };
-}
-
 export function factionScene(id) {
   if (scenes.has(id)) return scenes.get(id);
   const faction = FACTIONS.find(f => f.id === id);
@@ -62,10 +48,7 @@ export function factionScene(id) {
   rim.position.set(-3, 2.6, -3);
   const back = new THREE.DirectionalLight(0xffffff, 1.3);
   back.position.set(2.6, 2.2, -3);
-  const fill = new THREE.HemisphereLight(0xffffff, new THREE.Color(faction.field[0]), pale ? 0.7 : 1.1);
-  const front = new THREE.DirectionalLight(0xffffff, pale ? 0.35 : 0.7);
-  front.position.set(-2.4, 1.6, 4);
-  scene.add(key, rim, back, fill, front);
+  scene.add(key, rim, back);
 
   const contact = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.6), new THREE.MeshBasicMaterial({ map: floorTexture(), transparent: true, depthWrite: false, opacity: pale ? 0.6 : 1 }));
   contact.rotation.x = -Math.PI / 2;
@@ -76,8 +59,7 @@ export function factionScene(id) {
   const model = new THREE.Group();
   scene.add(model);
   const update = faction.build(model) || (() => {});
-  const edge = new THREE.Color(faction.field[0]).lerp(new THREE.Color(0xffffff), 0.6).multiplyScalar(pale ? 0.3 : 0.55);
-  model.traverse(o => [].concat(o.material || []).forEach(m => { if ('envMapIntensity' in m) m.envMapIntensity = pale ? 0.5 : 0.7; edgeLight(m, edge); }));
+  model.traverse(o => [].concat(o.material || []).forEach(m => { if ('envMapIntensity' in m) m.envMapIntensity = pale ? 0.5 : 0.6; }));
   const entry = { scene, model, update };
   scenes.set(id, entry);
   return entry;
