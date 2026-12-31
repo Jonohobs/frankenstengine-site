@@ -195,40 +195,43 @@ function buildIncubator(root) {
   boot(root, -0.13, 0, -0.18, suit, strap); boot(root, 0.13, 0.05, 0.2, suit, strap);
   for (const s of [-1, 1]) {
     const z = s > 0 ? 0.05 : 0;
-    limb(root, V(s * 0.11, 1.0, 0), V(s * 0.125, 0.56, z + 0.03), [0.1, 0.1, 0.066], suit);
-    limb(root, V(s * 0.125, 0.56, z + 0.03), V(s * 0.13, 0.26, z), [0.066, 0.07, 0.052], suit);
+    limb(root, V(s * 0.11, 1.0, 0), V(s * 0.125, 0.56, z + 0.03), [0.104, 0.098, 0.062], suit);
+    limb(root, V(s * 0.125, 0.56, z + 0.03), V(s * 0.13, 0.26, z), [0.062, 0.064, 0.05], suit);
     const knee = add(root, ball(0.066), metal, s * 0.125, 0.56, z + 0.055);
     knee.scale.set(0.9, 1.05, 0.7);
   }
   const body = group(root);
-  const torso = add(body, lathe([[0, 0.92], [0.15, 0.94], [0.175, 1.02], [0.14, 1.16], [0.165, 1.32], [0.215, 1.48], [0.2, 1.59], [0.1, 1.66], [0.055, 1.7], [0, 1.71]]), skin);
+  const torso = add(body, lathe([[0, 0.92], [0.155, 0.94], [0.182, 1.01], [0.116, 1.18], [0.138, 1.31], [0.172, 1.46], [0.163, 1.575], [0.08, 1.65], [0.046, 1.7], [0, 1.71]]), skin);
   torso.scale.z = 0.68;
-  const hips = add(body, lathe([[0, 0.9], [0.15, 0.92], [0.183, 1.0], [0.16, 1.08], [0.15, 1.1]]), suit);
+  // Fitted bodice in the suit cloth, cut low enough to show the core.
+  const bodice = add(body, lathe([[0.148, 1.08], [0.122, 1.18], [0.143, 1.31], [0.172, 1.4], [0.168, 1.43]]), suit); bodice.scale.z = 0.7;
+  for (const s of [-1, 1]) add(body, ball(0.074), suit, s * 0.062, 1.385, 0.058).scale.set(1.08, 1, 0.92);
+  const hips = add(body, lathe([[0, 0.9], [0.155, 0.92], [0.192, 0.99], [0.158, 1.08], [0.14, 1.11]]), suit);
   hips.scale.z = 0.74;
-  const apron = add(body, drape([[0.158, 1.1], [0.205, 1.0], [0.232, 0.86], [0.24, 0.68]], { folds: 7, depth: 0.016, open: 0.5, seed: 0.6 }), cloth(0x4a5f45)); apron.scale.z = 0.78;
-  add(body, ring(0.158, 0.02), strap, 0, 1.09, 0, Math.PI / 2).scale.set(1, 0.72, 1);
+  const apron = add(body, drape([[0.146, 1.1], [0.208, 1.0], [0.245, 0.84], [0.262, 0.64]], { folds: 7, depth: 0.016, open: 0.5, seed: 0.6 }), cloth(0x4a5f45)); apron.scale.z = 0.78;
+  add(body, ring(0.15, 0.018), strap, 0, 1.09, 0, Math.PI / 2).scale.set(1, 0.72, 1);
   add(body, box(0.07, 0.05, 0.03), metal, 0, 1.09, 0.118);
 
   // Circuit veins: gold traces that converge on the sternum core.
   for (const s of [-1, 1]) {
-    tube(body, [V(0, 1.46, 0.148), V(s * 0.07, 1.52, 0.142), V(s * 0.14, 1.56, 0.105), V(s * 0.21, 1.58, 0.02)], 0.0045, gold);
-    tube(body, [V(0, 1.44, 0.148), V(s * 0.06, 1.36, 0.128), V(s * 0.07, 1.25, 0.108), V(s * 0.05, 1.13, 0.104)], 0.0045, gold);
-    tube(body, [V(s * 0.02, 1.5, 0.144), V(s * 0.045, 1.6, 0.112), V(s * 0.045, 1.68, 0.05), V(s * 0.05, 1.77, 0.045)], 0.0035, gold);
+    tube(body, [V(0, 1.49, 0.12), V(s * 0.06, 1.53, 0.112), V(s * 0.115, 1.565, 0.08), V(s * 0.17, 1.58, 0.015)], 0.0045, gold);
+    tube(body, [V(s * 0.136, 1.4, 0.106), V(s * 0.07, 1.455, 0.125), V(0, 1.41, 0.13)], 0.007, metal);
+    tube(body, [V(s * 0.02, 1.51, 0.118), V(s * 0.036, 1.6, 0.092), V(s * 0.036, 1.68, 0.044), V(s * 0.04, 1.77, 0.045)], 0.0035, gold);
   }
-  add(body, ring(0.036, 0.01), metal, 0, 1.45, 0.147);
-  const core = add(body, ball(0.027), life, 0, 1.45, 0.148);
-  const coreHalo = halo(0x39f58a, 0.22); coreHalo.position.set(0, 1.45, 0.2); body.add(coreHalo);
+  add(body, ring(0.033, 0.009), metal, 0, 1.475, 0.122);
+  const core = add(body, ball(0.027), life, 0, 1.475, 0.122);
+  const coreHalo = halo(0x39f58a, 0.22); coreHalo.position.set(0, 1.475, 0.17); body.add(coreHalo);
 
   // Arms cradle the open egg at the belly.
   for (const s of [-1, 1]) {
-    const sh = V(s * 0.2, 1.54, 0), el = V(s * 0.285, 1.26, 0.03), wr = V(s * 0.115, 1.17, 0.27);
-    add(body, ball(0.074), skin, sh.x, sh.y, sh.z);
-    limb(body, V(s * 0.05, 1.655, -0.01), V(s * 0.19, 1.56, 0), [0.045, 0.058, 0.066], skin);
-    limb(body, sh, el, [0.07, 0.062, 0.044], skin);
-    limb(body, el, wr, [0.046, 0.05, 0.032], skinDark);
-    tube(body, [V(s * 0.262, 1.5, 0.057), V(s * 0.292, 1.4, 0.07), V(s * 0.31, 1.3, 0.068)], 0.004, gold);
-    add(body, cyl(0.041, 0.045, 0.07), suit, s * 0.15, 1.187, 0.222).quaternion.setFromUnitVectors(V(0, 1, 0), wr.clone().sub(el).normalize());
-    const h = hand(body, skin, s, { curl: 0.55, spread: 0.12, scale: 1.15 });
+    const sh = V(s * 0.168, 1.54, 0), el = V(s * 0.25, 1.265, 0.03), wr = V(s * 0.115, 1.17, 0.27);
+    add(body, ball(0.056), skin, sh.x, sh.y, sh.z);
+    limb(body, V(s * 0.04, 1.65, -0.01), V(s * 0.16, 1.555, 0), [0.036, 0.044, 0.05], skin);
+    limb(body, sh, el, [0.053, 0.047, 0.036], skin);
+    limb(body, el, wr, [0.037, 0.039, 0.026], skinDark);
+    tube(body, [V(s * 0.214, 1.5, 0.045), V(s * 0.246, 1.4, 0.05), V(s * 0.268, 1.3, 0.052)], 0.004, gold);
+    add(body, cyl(0.034, 0.038, 0.07), suit, s * 0.148, 1.187, 0.222).quaternion.setFromUnitVectors(V(0, 1, 0), wr.clone().sub(el).normalize());
+    const h = hand(body, skin, s, { curl: 0.55, spread: 0.12, scale: 1.05 });
     h.position.copy(wr); h.rotation.set(-1.5, s * -0.5, s * -0.9);
   }
   const egg = group(body, 0, 1.23, 0.33);
@@ -248,7 +251,7 @@ function buildIncubator(root) {
   const motes = Array.from({ length: 9 }, () => { const m = halo(0x9dffc4, 0.05, 0.9); egg.add(m); return m; });
 
   // Harness and back rack of sealed eggs.
-  for (const s of [-1, 1]) tube(body, [V(s * 0.085, 1.1, 0.092), V(s * 0.1, 1.35, 0.108), V(s * 0.125, 1.5, 0.124), V(s * 0.125, 1.6, 0.075), V(s * 0.12, 1.63, -0.02), V(s * 0.11, 1.5, -0.15)], 0.013, strap);
+  for (const s of [-1, 1]) tube(body, [V(s * 0.095, 1.1, 0.08), V(s * 0.118, 1.27, 0.082), V(s * 0.128, 1.4, 0.128), V(s * 0.12, 1.53, 0.09), V(s * 0.115, 1.605, 0.03), V(s * 0.11, 1.61, -0.03), V(s * 0.11, 1.5, -0.15)], 0.013, strap);
   add(body, box(0.34, 0.5, 0.1, 0.035), suit, 0, 1.38, -0.19);
   for (const [x, y] of [[-0.09, 1.5], [0.09, 1.5], [-0.09, 1.27], [0.09, 1.27]]) {
     add(body, eggGeometry(0.068), shell, x, y, -0.265);
@@ -258,12 +261,24 @@ function buildIncubator(root) {
 
   const head = group(body, 0, 1.86, 0.035);
   head.rotation.x = 0.26;
-  limb(body, V(0, 1.62, 0), V(0, 1.77, 0.02), [0.07, 0.056, 0.054], skin);
-  add(head, headGeometry(), skin).scale.setScalar(0.142);
+  limb(body, V(0, 1.62, 0), V(0, 1.77, 0.02), [0.054, 0.043, 0.043], skin);
+  add(head, headGeometry({ jaw: 1.2, nose: 0.85 }), skin).scale.setScalar(0.138);
+  // Swept-back hair, a plait over one shoulder, and a fuller mouth.
+  const hair = std(0x1f4a3a, 0.5), lip = std(0x9c5a4c, 0.4);
+  const crown = add(head, new THREE.SphereGeometry(0.142, 48, 32, 0, TAU, 0, Math.PI * 0.64), hair, 0, 0.012, -0.03); crown.scale.set(0.9, 1.13, 0.98); crown.rotation.x = -0.3;
+  add(head, ball(0.066), hair, 0, 0.1, -0.15); add(head, ring(0.05, 0.011), metal, 0, 0.088, -0.118, 0.55);
+  for (let i = 0; i < 14; i++) { const p = new THREE.CatmullRomCurve3([V(0.07, -0.06, -0.09), V(0.12, -0.17, -0.04), V(0.125, -0.27, 0.055), V(0.12, -0.42, 0.13), V(0.115, -0.53, 0.15)]).getPoint(i / 13); add(head, ball(0.026 - i * 0.0008, 16, 12), hair, p.x + (i % 2 ? 0.007 : -0.007), p.y, p.z); }
+  add(head, ring(0.015, 0.006), metal, 0.115, -0.54, 0.15, Math.PI / 2);
+  for (const s of [-1, 1]) {
+    tube(head, [V(s * 0.018, 0.049, 0.117), V(s * 0.032, 0.056, 0.114), V(s * 0.052, 0.058, 0.104), V(s * 0.072, 0.048, 0.087)], 0.003, hair, 24);
+    tube(head, [V(s * 0.021, 0.013, 0.112), V(s * 0.03, 0.025, 0.113), V(s * 0.043, 0.029, 0.112), V(s * 0.057, 0.024, 0.106), V(s * 0.068, 0.018, 0.097), V(s * 0.079, 0.026, 0.086)], 0.0036, hair, 30);
+  }
+  tube(head, [V(-0.026, -0.063, 0.102), V(-0.009, -0.06, 0.114), V(0, -0.063, 0.115), V(0.009, -0.06, 0.114), V(0.026, -0.063, 0.102)], 0.0042, lip, 20);
+  add(head, ball(0.014), lip, 0, -0.07, 0.105).scale.set(1.35, 0.5, 0.75);
   for (const s of [-1, 1]) {
     add(head, ball(0.019), life, s * 0.041, 0.008, 0.1);
-    const ear = add(head, ball(0.03), skinDark, s * 0.113, -0.005, 0); ear.scale.set(0.35, 1, 0.65);
-    tube(head, [V(s * 0.05, 0.15, 0.03), V(s * 0.085, 0.1, 0.066), V(s * 0.1, 0.03, 0.06), V(s * 0.088, -0.06, 0.05)], 0.0034, gold);
+    const ear = add(head, ball(0.03), skinDark, s * 0.104, -0.005, 0); ear.scale.set(0.35, 1, 0.65);
+    tube(head, [V(s * 0.094, -0.004, 0.062), V(s * 0.093, -0.028, 0.06), V(s * 0.08, -0.05, 0.07), V(s * 0.07, -0.09, 0.06)], 0.0034, gold);
   }
   // Clutch on the ground, one cracked and lit from within.
   for (const [x, z, r, tilt] of [[-0.42, 0.32, 0.105, 0.2], [0.44, 0.22, 0.12, -0.12], [0.3, 0.45, 0.08, 1.2]]) {
