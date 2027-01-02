@@ -8,8 +8,15 @@ const FREEZE_RADIUS = 30;
 const wall = (x, z, w, d, h = 4.5) => ({ x, z, w, d, h, kind: 'rock' });
 const crates = (x, z, w, d, flip) => ({ x, z, w, d, h: 2.4, kind: 'crates', flip });
 
+// The mission uses the middle of the battlefield: solid rock from 50 out to the edge.
+const rim = [-54.25, -38.75, -23.25, -7.75, 7.75, 23.25, 38.75, 54.25].flatMap((t, i) => [-56, 56].flatMap((side) => [
+  wall(side, t, 12, 15.5, 5 + (i % 3)),
+  ...(Math.abs(t) < 50 ? [wall(t, side, 15.5, 12, 5 + ((i + 1) % 3))] : []),
+]));
+
 // Three yards joined by two gaps, walked as an S: up the west side, across, then down the east.
 const obstacles = [
+  ...rim,
   wall(-17, 44, 4, 12), wall(-17, 32, 4, 12), wall(-17, 20, 4, 12),
   wall(-17, -18, 4, 12), wall(-17, -30, 4, 12), wall(-17, -43, 4, 14),
   wall(17, 44, 4, 12), wall(17, 32, 4, 12), wall(17, 20, 4, 12), wall(17, 8, 4, 12), wall(17, -4, 4, 12),
@@ -23,9 +30,9 @@ const obstacles = [
 ];
 
 const MASTS = [
-  { x: -35, z: -4, name: 'First mast', from: { x: -34, z: -38 }, waves: [[['stalker', 3]], []] },
-  { x: 1, z: 33, name: 'Second mast', from: { x: 2, z: -42 }, waves: [[['stalker', 4]], [['sentry', 2]]] },
-  { x: 36, z: 15, name: 'Third mast', from: { x: 42, z: -40 }, waves: [[['stalker', 4], ['sentry', 1]], [['stalker', 3], ['sentry', 1]]] },
+  { x: -35, z: -4, name: 'First mast', from: { x: -34, z: -38 }, waves: [[['stalker', 4]], []] },
+  { x: 1, z: 33, name: 'Second mast', from: { x: 2, z: -42 }, waves: [[['stalker', 5]], [['sentry', 4]]] },
+  { x: 36, z: 15, name: 'Third mast', from: { x: 42, z: -40 }, waves: [[['stalker', 5], ['sentry', 2]], [['stalker', 4], ['sentry', 2]]] },
 ];
 
 class DeadAir extends Mission {
@@ -40,7 +47,7 @@ class DeadAir extends Mission {
     this.squad('sentry', 'B', -33, 2, 3, 3.5);
     this.squad('sentry', 'B', -2, -4, 3, 3);
     this.squad('stalker', 'B', 3, 20, 2);
-    this.squad('sentry', 'B', 1, 27, 4, 4);
+    this.squad('sentry', 'B', 1, 27, 5, 4);
     this.squad('stalker', 'B', 26, -28, 3);
     this.squad('warden', 'B', 34, -10);
     this.squad('sentry', 'B', 35, 8, 4, 4);

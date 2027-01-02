@@ -22,7 +22,7 @@ await bundle(`
 
 await bundle(`
   export { init, Crowd, NavMeshQuery } from '@recast-navigation/core';
-  export { generateSoloNavMesh } from '@recast-navigation/generators';
+  export { generateTileCache } from '@recast-navigation/generators';
 `, 'recast.js');
 
 copyFileSync(join(here, 'node_modules/three/LICENSE'), join(vendor, 'LICENSE-three.txt'));

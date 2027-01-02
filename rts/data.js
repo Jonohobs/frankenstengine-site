@@ -2,18 +2,28 @@
 
 export const HEROES = { A: ['luddite', 'spinner', 'architect'], B: ['editor'] };
 // When the computer commands your side, it earns less: the hero is meant to make the difference.
-export const ALLY_PAY = 0.35;
-export const HERO_RETURN = 12; // seconds out of the fight after falling
+export const ALLY_PAY = 0.5;
+// Seconds out of the fight after falling. It grows as the battle goes on, so late losses decide things.
+export const heroReturn = (time) => 10 + Math.min(15, time / 40);
+
+// The standing rule for the hurt: below this share of health a unit leaves for the aid post, and comes back once mended.
+// With a Spinner close by, anyone light enough is hauled out on a thread instead of walking.
+export const RULES = [0, 0.3, 0.5];
+export const AID = { back: 0.9, radius: 6, heal: 8, calm: 3 };
+export const HAUL = { reach: 26, pull: 30, speed: 24, cooldown: 2.5, heaviest: 1 };
 
 export const STEP = 1 / 30;
-export const UNIT_CAP = 22;
+
+// Army size: your base and every depot feed a few more, up to a limit.
+export const MAX_SUPPLY = 36;
 
 // A: the Luddites (you). B: the Censorate (the machines).
+// income: what trickles in with no workers at all, so nobody is ever completely stuck.
 export const TEAMS = {
-  A: { name: 'Luddites', startScrap: 120, income: 2.2, trains: ['saboteur', 'breaker'] },
-  B: { name: 'Censorate', startScrap: 200, income: 3.4, trains: ['sentry', 'stalker', 'warden'] },
+  A: { name: 'Luddites', startScrap: 150, income: 0.6, worker: 'scavenger', workers: 4, guards: 4, trains: ['scavenger', 'saboteur', 'breaker'], builds: ['workshop', 'depot', 'turret', 'foundry'] },
+  B: { name: 'Censorate', startScrap: 250, income: 2, worker: 'hauler', workers: 5, guards: 6, trains: ['hauler', 'sentry', 'stalker', 'warden'], builds: ['workshop', 'depot', 'turret', 'foundry'] },
 };
-export const POINT_INCOME = 1.1;
+export const POINT_INCOME = 0.8;
 export const CAPTURE_TIME = 5;
 export const CAPTURE_RADIUS = 5;
 
@@ -25,8 +35,17 @@ export const UNITS = {
   },
   breaker: {
     name: 'Breaker', role: 'Heavy walker', team: 'A', hp: 300, speed: 3.6, radius: 1.3, height: 3.1, eye: 2.9,
-    range: 15, damage: 30, cooldown: 1.4, accuracy: 0.85, splash: 2.6, cost: 160, trainTime: 11,
+    range: 15, damage: 30, cooldown: 1.4, accuracy: 0.85, splash: 2.6, cost: 160, trainTime: 11, supply: 2,
     hands: { damage: 60, cooldown: 0.55, mag: 8, reload: 2.2, spread: 0.006, splash: 3.2, fov: 72, scopeFov: 34 },
+  },
+  // Workers carry scrap home from the heaps, and build and mend.
+  scavenger: {
+    name: 'Scavenger', role: 'Worker', team: 'A', worker: true, hp: 55, speed: 4.8, radius: 0.45, height: 1.8,
+    range: 1.5, damage: 5, cooldown: 1, accuracy: 1, melee: true, cost: 40, trainTime: 6, carry: 7, loadTime: 3.2, mend: 20,
+  },
+  hauler: {
+    name: 'Hauler', role: 'Worker', team: 'B', worker: true, hp: 55, speed: 4.8, radius: 0.45, height: 1.7,
+    range: 1.5, damage: 5, cooldown: 1, accuracy: 1, melee: true, cost: 40, trainTime: 6, carry: 7, loadTime: 3.2, mend: 20,
   },
   // Heroes. One of each per battle; they come back after a while when they fall.
   luddite: {
@@ -56,7 +75,7 @@ export const UNITS = {
     hands: { damage: 42, cooldown: 0.38, mag: 12, reload: 1.5, spread: 0.004, fov: 78, scopeFov: 30 },
     abilities: {
       move: { name: 'Phase', kind: 'phase', cooldown: 6, reach: 9, speed: 45, arc: 0, tip: 'Blink the way you are moving' },
-      power: { name: 'Sanctuary', kind: 'heal', cooldown: 15, radius: 7, time: 7, heal: 17, tip: 'Raise a circle that heals your side' },
+      power: { name: 'Sanctuary', kind: 'heal', cooldown: 15, radius: 7, time: 7, heal: 17, tip: 'Raise a circle that heals your side and mends buildings' },
     },
   },
   editor: {
@@ -79,19 +98,34 @@ export const UNITS = {
   },
   warden: {
     name: 'Warden', role: 'Heavy', team: 'B', hp: 320, speed: 3.2, radius: 1.3, height: 2.6,
-    range: 15, damage: 26, cooldown: 1.5, accuracy: 0.8, splash: 2.2, cost: 170, trainTime: 12,
+    range: 15, damage: 26, cooldown: 1.5, accuracy: 0.8, splash: 2.2, cost: 170, trainTime: 12, supply: 2,
+  },
+  // Buildings. buildTime is for one worker; more hands make it quicker.
+  hq: {
+    name: 'Headquarters', role: 'Trains workers, takes in scrap', building: true, hp: 4500, speed: 0, radius: 4, height: 4,
+    range: 0, damage: 0, cooldown: 1, accuracy: 0, feeds: 14, dropoff: true, trains: ['scavenger', 'hauler'],
+  },
+  workshop: {
+    name: 'Workshop', role: 'Trains foot soldiers', building: true, hp: 1100, speed: 0, radius: 2.6, height: 3, range: 0,
+    cost: 100, buildTime: 14, trains: ['saboteur', 'sentry', 'stalker'],
+  },
+  depot: {
+    name: 'Depot', role: '+8 army, takes in scrap', building: true, hp: 600, speed: 0, radius: 1.9, height: 2.2, range: 0,
+    cost: 80, buildTime: 10, feeds: 8, dropoff: true,
   },
   turret: {
-    name: 'Turret', role: 'Defence', building: true, hp: 850, speed: 0, radius: 1, height: 2,
-    range: 20, damage: 18, cooldown: 0.5, accuracy: 0.75,
+    name: 'Turret', role: 'Guards the area', building: true, hp: 850, speed: 0, radius: 1, height: 2,
+    range: 20, damage: 18, cooldown: 0.5, accuracy: 0.75, cost: 120, buildTime: 14, needs: 'workshop',
   },
-  hq: {
-    name: 'Headquarters', role: 'Trains units', building: true, hp: 4500, speed: 0, radius: 4, height: 4,
-    range: 0, damage: 0, cooldown: 1, accuracy: 0,
+  foundry: {
+    name: 'Foundry', role: 'Trains heavies', building: true, hp: 1400, speed: 0, radius: 3, height: 3.4, range: 0,
+    cost: 180, buildTime: 22, needs: 'workshop', trains: ['breaker', 'warden'],
   },
 };
+export const REFUND = 0.75; // share of the price back for a building you take down
+export const GAP = 2.7; // clear ground left around every building, so nobody can be walled in
 
-export const HALF = 50; // the battlefield runs from -HALF to +HALF on both axes
+export const HALF = 62; // the battlefield runs from -HALF to +HALF on both axes
 
 // The map is point-symmetric: every entry below is mirrored for the other side.
 const mirror = (list) => list.flatMap((o) => (o.x === 0 && o.z === 0 ? [o] : [o, { ...o, x: -o.x, z: -o.z, flip: true }]));
@@ -119,14 +153,26 @@ export const POINTS = [
   { x: 4, z: -28, name: 'North yard' },
 ];
 
+// Scrap heaps. Two by each base, and richer ones further out worth a depot and a guard.
+export const HEAPS = mirror([
+  { x: -56, z: 35, scrap: 1100 },
+  { x: -35, z: 56, scrap: 1100 },
+  { x: -54, z: 0, scrap: 1500 },
+  { x: 0, z: 51, scrap: 1500 },
+]);
+export const HEAP_RADIUS = 1.7;
+
+// Where everyone starts on side A; side B is the mirror image.
+export const START = { rally: { x: -32, z: 31 }, heroes: { x: -37, z: 24 }, workers: { x: -53, z: 39 } };
+
 export const BUILDINGS = [
-  { type: 'hq', team: 'A', x: -38, z: 36 },
-  { type: 'hq', team: 'B', x: 38, z: -36 },
-  { type: 'turret', team: 'A', x: -28, z: 33 },
-  { type: 'turret', team: 'A', x: -36, z: 26 },
-  { type: 'turret', team: 'B', x: 28, z: -33 },
-  { type: 'turret', team: 'B', x: 36, z: -26 },
+  { type: 'hq', team: 'A', x: -47, z: 45 },
+  { type: 'hq', team: 'B', x: 47, z: -45 },
+  { type: 'turret', team: 'A', x: -31, z: 40 },
+  { type: 'turret', team: 'A', x: -43, z: 28 },
+  { type: 'turret', team: 'B', x: 31, z: -40 },
+  { type: 'turret', team: 'B', x: 43, z: -28 },
 ];
 
 // The standard battle. A campaign mission passes its own level instead (see missions/).
-export const SKIRMISH = { obstacles: OBSTACLES, points: POINTS, buildings: BUILDINGS };
+export const SKIRMISH = { obstacles: OBSTACLES, points: POINTS, buildings: BUILDINGS, heaps: HEAPS };

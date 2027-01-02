@@ -1,6 +1,6 @@
 // Draws the battle. Reads the sim, never changes it.
 import * as T from './vendor/three.js';
-import { HALF, CAPTURE_RADIUS, CAPTURE_TIME } from './data.js';
+import { UNITS, HALF, AID, CAPTURE_RADIUS, CAPTURE_TIME } from './data.js';
 
 export const ALLY = 0x22c55e;
 export const FOE = 0xef4444;
@@ -16,10 +16,15 @@ export const LOOK = {
   sentry: { model: 'robot_gunner', height: 1.9, run: 'Run', idle: 'Idle', shoot: 'Shoot', stride: 5, muzzle: [0, 1.55, 1] },
   stalker: { model: 'robot_walker', height: 1.6, run: 'Run', idle: 'Idle', shoot: 'Attack', stride: 6, muzzle: [0, 0.9, 0.9] },
   warden: { model: 'robot_large', height: 2.6, run: 'Walk', idle: 'Idle', shoot: 'Shoot', stride: 2.6, muzzle: [0, 1.6, 1.2] },
+  scavenger: { model: 'worker', height: 1.8, run: 'Man_Run', idle: 'Man_Idle', shoot: 'Man_Punch', death: 'Man_Death', stride: 4.6, back: [1.15, -0.32] },
+  hauler: { model: 'robot_flyer', height: 1.3, lift: 0.5, run: 'Run', idle: 'Idle', shoot: 'Attack', death: 'Dead', stride: 5, back: [0.55, 0] },
+  workshop: { model: 'building_c', fit: [4.2, 3, 4.4] },
+  depot: { model: 'generator', height: 2 },
+  foundry: { model: 'building_e', fit: [5.2, 2.9, 4.4] },
   turret: { model: 'turret_double', height: 2.1, muzzle: [0, 1.6, 1.3] },
   hq: { model: 'hangar', height: 4 },
 };
-const PROPS = ['generator_large', 'generator', 'satellite_dish', 'barrels', 'rock_large', 'rock_tall', 'crystal_rock', 'blaster_d', 'blaster_h', 'blaster_n'];
+const PROPS = ['truck_flat', 'generator_large', 'generator', 'satellite_dish', 'barrels', 'rock_large', 'rock_tall', 'crystal_rock', 'blaster_d', 'blaster_h', 'blaster_n'];
 
 const ramp = new T.DataTexture(new Uint8Array([105, 185, 255]), 3, 1, T.RedFormat);
 ramp.minFilter = ramp.magFilter = T.NearestFilter;
@@ -43,6 +48,7 @@ export class View {
     this.models = {};
     this.selected = new Set();
     this.eyes = null; // the unit the player is driving
+    this.ghosts = {};
     this.hidden = null; // the unit whose eyes we're behind
     this.v = new T.Vector3();
   }
@@ -125,8 +131,8 @@ export class View {
       new T.PointsMaterial({ color: 0xe9ddff, size: 1.6, sizeAttenuation: false, fog: false })));
 
     // A ring of rock closes the arena.
-    for (let i = 0; i < 64; i++) {
-      const side = i % 4, t = ((Math.floor(i / 4) + 0.5) / 16 - 0.5) * 2 * (HALF + 5);
+    for (let i = 0; i < 80; i++) {
+      const side = i % 4, t = ((Math.floor(i / 4) + 0.5) / 20 - 0.5) * 2 * (HALF + 5);
       const h = 4 + ((i * 7) % 5) * 1.4;
       const r = this.make(i % 5 ? 'rock_tall' : 'rock_large', { fit: [8.5, h, 6] });
       const out = HALF + 2.6;
@@ -173,6 +179,59 @@ export class View {
     });
   }
 
+  /** A heap of wreckage, the same every time for a given seed. */
+  heap(seed) {
+    const g = new T.Group();
+    let s = seed * 97 + 11;
+    const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    const colors = [0x8a5a3c, 0xb8743a, 0x6f7488, 0x9aa0b4, 0x50546a, 0xd08a35].map((c) => new T.Color(c));
+    this.rust.heap ??= toon(0xffffff);
+    const o = new T.Object3D();
+    for (const [shape, n] of [[CUBE, 20], [PIPE, 7]]) {
+      const pile = new T.InstancedMesh(shape, this.rust.heap, n);
+      for (let i = 0; i < n; i++) {
+        const a = rnd() * Math.PI * 2, out = Math.sqrt(rnd()) * 1.55, size = 0.35 + rnd() * 0.55;
+        o.scale.set(size * (0.6 + rnd()), size * (0.4 + rnd() * 0.5), size * (0.6 + rnd()));
+        o.position.set(Math.cos(a) * out, 0.15 + (1.6 - out) * rnd() * 0.95, Math.sin(a) * out);
+        o.rotation.set(rnd() * 0.9, rnd() * 6, rnd() * 0.9);
+        o.updateMatrix();
+        pile.setMatrixAt(i, o.matrix);
+        pile.setColorAt(i, colors[i % colors.length]);
+      }
+      pile.castShadow = pile.receiveShadow = true;
+      g.add(pile);
+    }
+    const wreck = this.make('truck_flat', { height: 1.25, tint: 0xa9825f });
+    wreck.position.set(0.1, 0.55, 0);
+    wreck.rotation.set(0.35, seed * 1.7, 0.3);
+    g.add(wreck);
+    return g;
+  }
+
+  /** The building in hand, drawn where it would go. */
+  plan(ghost) {
+    for (const [type, g] of Object.entries(this.ghosts)) g.visible = ghost?.type === type;
+    if (!ghost) return;
+    const g = this.ghosts[ghost.type] ??= this.makeGhost(ghost.type);
+    g.visible = true;
+    g.position.set(ghost.x, 0, ghost.z);
+    g.userData.mat.color.setHex(ghost.ok ? ALLY : FOE);
+  }
+
+  makeGhost(type) {
+    const look = LOOK[type], g = new T.Group(), mat = glow(ALLY, 0.45);
+    const o = this.make(look.model, look);
+    o.traverse((c) => { if (c.isMesh) { c.material = mat; c.castShadow = c.receiveShadow = false; } });
+    const side = UNITS[type].radius * 1.7;
+    const pad = new T.Mesh(new T.PlaneGeometry(side, side), mat);
+    pad.rotation.x = -Math.PI / 2;
+    pad.position.y = 0.06;
+    g.add(o, pad);
+    g.userData.mat = mat;
+    this.scene.add(g);
+    return g;
+  }
+
   /** Point the view at a (new) battle. */
   bind(sim) {
     for (const v of [...this.units.values(), ...this.fading]) this.scene.remove(v.root);
@@ -183,6 +242,22 @@ export class View {
     this.points?.forEach((p) => this.scene.remove(p.g));
     this.sim = sim;
     this.lay(sim.obstacles);
+    this.rust ??= [];
+    if (!this.aid) { // the aid post: a cross in a circle
+      this.aid = new T.Group();
+      const mat = glow(0x67e8f9, 0.5);
+      const ring = new T.Mesh(new T.RingGeometry(AID.radius - 0.12, AID.radius, 56), mat);
+      const a = new T.Mesh(new T.PlaneGeometry(2.4, 0.7), mat), b = new T.Mesh(new T.PlaneGeometry(0.7, 2.4), mat);
+      for (const m of [ring, a, b]) { m.rotation.x = -Math.PI / 2; m.position.y = 0.05; this.aid.add(m); }
+      this.scene.add(this.aid);
+    }
+    this.heaps?.forEach((h) => this.scene.remove(h.g));
+    this.heaps = sim.heaps.map((h) => {
+      const g = this.heap(h.id + 1);
+      g.position.set(h.x, 0, h.z);
+      this.scene.add(g);
+      return { h, g };
+    });
     this.points = sim.points.map((p) => {
       const g = new T.Group();
       g.position.set(p.x, 0, p.z);
@@ -206,7 +281,7 @@ export class View {
   addUnit(u) {
     const look = LOOK[u.type];
     const root = new T.Group();
-    const model = this.make(look.model, { height: look.height, tint: u.type === 'hq' && u.team === 'B' ? 0x7f9cff : null });
+    const model = this.make(look.model, { ...look, tint: u.def.building && u.type !== 'turret' && u.team === 'B' ? 0x7f9cff : u.def.building && look.fit ? 0xffc890 : null });
     root.add(model);
     const color = teamColor(u.team);
     const r = u.def.radius * 1.25;
@@ -221,7 +296,18 @@ export class View {
     bar.add(back, fill);
     bar.position.y = u.def.height + 0.55;
     root.add(ring, bar);
-    const v = { u, root, model, ring, bar, fill, look, action: null, x: u.x, z: u.z, yaw: u.yaw };
+    if (look.back) { // what a worker is carrying
+      const sack = new T.Group();
+      for (const [x, y, z, s, c] of [[0, 0, 0, 0.42, 0xb8743a], [0.16, 0.28, 0.02, 0.28, 0x9aa0b4], [-0.14, 0.24, 0.05, 0.22, 0xd08a35]]) {
+        const m = new T.Mesh(CUBE, this.rust[`s${c}`] ??= toon(c));
+        m.scale.setScalar(s); m.position.set(x, y, z); m.rotation.y = x * 4; m.castShadow = true;
+        sack.add(m);
+      }
+      root.add(sack);
+    }
+    const v = { u, root, model, ring, bar, fill, look, action: null, x: u.x, z: u.z, yaw: u.def.building && u.type !== 'turret' ? 0 : u.yaw };
+    if (look.back) v.sack = root.children.at(-1);
+    if (u.def.building) { for (const o of this.trim(u, color)) root.add(o); if (u.built < 1) { v.frame = this.scaffold(u); root.add(v.frame); } }
     if (look.gun) {
       v.gun = this.make(look.gun, { height: 0.3 });
       v.hand = model.getObjectByName('WristR') ?? model.getObjectByName('Wrist.R');
@@ -255,6 +341,28 @@ export class View {
     this.scene.add(root);
     this.units.set(u.id, v);
     return v;
+  }
+
+  /** What tells one building from another at a glance. */
+  trim(u, color) {
+    const put = (name, height, x, z, y = 0, turn = 0) => { const o = this.make(name, { height }); o.position.set(x, y, z); o.rotation.y = turn; return o; };
+    const lamp = (x, y, z) => { const m = new T.Mesh(BALL, glow(color)); m.scale.setScalar(0.2); m.position.set(x, y, z); return m; };
+    if (u.type === 'workshop') return [put('barrels', 0.7, -1.2, 1.1, 2.6), lamp(1.4, 3.1, 1.4)];
+    if (u.type === 'depot') return [put('barrels', 1, 1.1, 1.1), lamp(0, 2.3, 0)];
+    if (u.type === 'foundry') {
+      const stack = new T.Mesh(PIPE, toon(0x50546a));
+      stack.scale.set(0.9, 2.6, 0.9); stack.position.set(-1.7, 2.6, -0.9); stack.castShadow = true;
+      const fire = new T.Mesh(PIPE, glow(0xff8a2b)); fire.scale.set(0.7, 0.12, 0.7); fire.position.set(-1.7, 3.95, -0.9);
+      return [stack, fire, put('generator_large', 1.2, -1.6, 1.2, 1.45), lamp(2.2, 3, 1.6)];
+    }
+    return [];
+  }
+
+  scaffold(u) {
+    const side = u.def.radius * 1.8, h = u.def.height + 0.3;
+    const o = new T.LineSegments(new T.EdgesGeometry(new T.BoxGeometry(side, h, side, 1, 1, 1)), new T.LineBasicMaterial({ color: 0xffc078 }));
+    o.position.y = h / 2;
+    return o;
   }
 
   play(v, name, { once = false, speed = 1 } = {}) {
@@ -413,6 +521,16 @@ export class View {
     } else if (e.type === 'blast') this.blast(e.at, e.radius);
     else if (e.type === 'hurt') { const v = this.units.get(e.id); if (v) v.hurt = 0.12; }
     else if (e.type === 'died') this.kill(e);
+    else if (e.type === 'haul') {
+      const v = this.units.get(e.id), s = this.units.get(e.by);
+      if (v && s) this.thread(new T.Vector3(), new T.Vector3(e.at.x, 2.6, e.at.z), 1.1, () => new T.Vector3(v.x, (v.y ?? 0) + 1.1, v.z));
+      if (v && s) this.thread(new T.Vector3(s.x, 1.5, s.z), new T.Vector3(v.x, 1.1, v.z), 0.35);
+    } else if (e.type === 'scrapped') {
+      const v = this.units.get(e.id);
+      if (!v) return;
+      this.units.delete(e.id); this.selected.delete(e.id); this.scene.remove(v.root);
+      this.sparks(new T.Vector3(e.x, 1, e.z), 0xffc078, 16, 9);
+    }
     else if (e.type === 'ability') this.ability(e);
     else if (e.type === 'swing') this.swing(e);
     else if (e.type === 'silence') this.disc(e.x, e.z, e.radius, 0xffe066, 0.9, 0.4);
@@ -425,7 +543,7 @@ export class View {
     this.selected.delete(e.id);
     v.root.visible = true;
     v.root.remove(v.ring, v.bar);
-    for (const extra of [v.gun, v.crown, v.cage]) if (extra) v.root.remove(extra);
+    for (const extra of [v.gun, v.crown, v.cage, v.sack, v.frame]) if (extra) v.root.remove(extra);
     const at = new T.Vector3(e.x, v.u.def.height / 2, e.z);
     if (v.u.def.building || v.u.def.radius > 1) for (let i = 0; i < (e.unit === 'hq' ? 7 : 2); i++) {
       this.blast({ x: at.x + (Math.random() - 0.5) * v.u.def.radius * 2, y: at.y, z: at.z + (Math.random() - 0.5) * v.u.def.radius * 2 }, v.u.def.radius * 1.6);
@@ -446,14 +564,29 @@ export class View {
       v.z = u.pz === undefined ? u.z : u.pz + (u.z - u.pz) * alpha;
       v.y = u.py === undefined ? u.y : u.py + (u.y - u.py) * alpha;
       v.root.position.set(v.x, v.y, v.z);
-      if (u.type !== 'hq') {
+      if (u.def.building && u.type !== 'turret') {
+        if (v.dish) v.dish.rotation.y += dt * 0.6;
+      } else {
         v.yaw += Math.atan2(Math.sin(u.yaw - v.yaw), Math.cos(u.yaw - v.yaw)) * Math.min(1, dt * 14);
         v.model.rotation.y = v.yaw;
-      } else v.dish.rotation.y += dt * 0.6;
+      }
+      if (v.frame) { // rises out of the ground as it's built
+        v.tall ??= v.model.scale.y;
+        v.model.scale.y = v.tall * (0.08 + 0.92 * u.built);
+        for (const o of v.root.children) if (o !== v.model && o !== v.frame && o !== v.ring && o !== v.bar) o.visible = u.built === 1;
+        if (sim.time - u.hurtAt > 1 && Math.random() < dt * 5 && u.handsAt >= sim.tick - 2) this.sparks(new T.Vector3(v.x + (Math.random() - 0.5) * u.def.radius * 2, 0.5 + u.built * u.def.height, v.z + (Math.random() - 0.5) * u.def.radius * 2), 0xffd08a, 2, 3);
+        if (u.built === 1) { v.model.scale.y = v.tall; v.root.remove(v.frame); v.frame = null; }
+      }
+      if (v.sack) {
+        const [up, back] = v.look.back;
+        v.sack.visible = u.carry > 0;
+        v.sack.position.set(Math.sin(v.yaw) * back, up, Math.cos(v.yaw) * back);
+        v.sack.rotation.y = v.yaw;
+      }
       v.root.visible = this.hidden !== u.id;
       const speed = Math.hypot(u.vx, u.vz);
       if (v.mixer) {
-        const firing = sim.time - (v.shotAt ?? -9) < 0.45;
+        const firing = sim.time - (v.shotAt ?? -9) < 0.45 || sim.time - (u.workedAt ?? -9) < 0.2;
         if (speed > 0.7) this.play(v, v.look.run, { speed: speed / v.look.stride });
         else this.play(v, firing ? v.look.shoot : v.look.idle);
         v.mixer.update(sim.time < u.stunUntil ? 0 : dt);
@@ -482,13 +615,14 @@ export class View {
       const self = this.eyes === u.id;
       v.ring.visible = !self;
       if (v.crown) v.crown.visible = !self;
-      v.bar.visible = !self && near > 3.5 && (picked || hp < 0.999);
+      v.bar.visible = !self && near > 3.5 && (picked || hp < 0.999 || u.built < 1);
       v.bar.scale.setScalar(Math.min(1, near / 16));
       if (v.bar.visible) {
         v.fill.scale.x = Math.max(0.001, Math.min(1, hp));
         v.bar.quaternion.copy(this.camera.quaternion);
       }
       if (v.hurt > 0) { v.hurt -= dt; v.model.position.x = Math.sin(now * 90) * 0.04; } else v.model.position.x = 0;
+      v.model.position.y = v.look.lift ?? 0;
     }
     this.fading = this.fading.filter((v) => {
       v.t += dt;
@@ -505,6 +639,14 @@ export class View {
       f.update(f, f.t / f.life, dt);
       return true;
     });
+    const post = sim.teams.A;
+    this.aid.visible = post.rule > 0 && !!post.aid;
+    if (post.aid) this.aid.position.set(post.aid.x, 0, post.aid.z);
+    for (const { h, g } of this.heaps) {
+      g.visible = h.left > 0;
+      const k = 0.45 + 0.55 * (h.left / h.full);
+      g.scale.set(0.6 + 0.4 * k, k, 0.6 + 0.4 * k);
+    }
     for (const { p, mat, fill, fillMat, dish, beam } of this.points) {
       mat.color.setHex(teamColor(p.owner));
       beam.material.color.setHex(teamColor(p.owner));
@@ -551,6 +693,9 @@ export class View {
     return { x: o.x + dir.x * t, z: o.z + dir.z * t };
   }
 
+  /** Roughly how many pixels a length covers, seen from above. */
+  pixels(length) { return (length * innerHeight) / (2 * Math.tan((this.camera.fov * Math.PI) / 360) * Math.max(1, this.camera.position.y / Math.sin(0.98))); }
+
   /** The unit nearest a screen position, within reach. */
   unitAt(sx, sy, filter = () => true) {
     let best = null, near = Infinity;
@@ -559,7 +704,7 @@ export class View {
       const mid = this.toScreen(v.x, v.u.def.height * 0.5, v.z);
       const top = this.toScreen(v.x, v.u.def.height + v.u.def.radius * 0.5, v.z);
       if (!mid || !top) continue;
-      const reach = Math.max(16, Math.hypot(top.x - mid.x, top.y - mid.y) * 1.25);
+      const reach = Math.max(16, Math.hypot(top.x - mid.x, top.y - mid.y) * 1.25, v.u.def.building ? this.pixels(v.u.def.radius) : 0);
       const d = Math.hypot(mid.x - sx, mid.y - sy);
       if (d < reach && d / reach < near) { near = d / reach; best = v.u; }
     }
@@ -570,6 +715,7 @@ export class View {
 const BEAM = new T.BoxGeometry(1, 1, 1);
 const BALL = new T.SphereGeometry(1, 12, 8);
 const CUBE = new T.BoxGeometry(1, 1, 1);
+const PIPE = new T.CylinderGeometry(0.5, 0.5, 1, 10);
 const DISC = new T.CircleGeometry(1, 40);
 const TUBE = new T.CylinderGeometry(1, 1, 1, 40, 1, true);
 const CAGE = new T.IcosahedronGeometry(1, 1);

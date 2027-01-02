@@ -1,6 +1,6 @@
 // Everything around the battlefield: numbers, buttons, the map.
 import { Story } from './missions/story.js';
-import { UNITS, TEAMS, UNIT_CAP, HALF, CAPTURE_TIME } from './data.js';
+import { RULES, UNITS, TEAMS, HALF, CAPTURE_TIME } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 const GREEN = '#22c55e', RED = '#ef4444', GREY = '#8d8aa8';
@@ -11,20 +11,32 @@ export class Hud {
     this.game = game;
     this.map = $('minimap').getContext('2d');
     this.story = new Story();
-    this.buttons = TEAMS.A.trains.map((type, i) => {
+    const option = (type, key, press) => {
       const def = UNITS[type], b = document.createElement('button');
-      b.innerHTML = `<span>${def.name} <kbd>${'RT'[i]}</kbd></span><small><span>${def.role}</span><em>${def.cost} scrap</em><span class="n"></span></small>`;
-      b.addEventListener('click', () => game.train(type));
-      b.addEventListener('contextmenu', () => {
-        const q = game.sim.teams.A.queue, at = q.findLastIndex((j) => j.type === type);
-        if (at >= 0) game.sim.cancel('A', at);
-      });
-      b.title = 'Right-click to cancel one';
-      $('train').append(b);
-      return { type, b, n: b.querySelector('.n') };
+      b.innerHTML = `<span>${def.name} <kbd>${key}</kbd></span><em></em>`;
+      b.title = def.role;
+      b.addEventListener('click', press);
+      return { type, b, note: b.querySelector('em') };
+    };
+    this.trains = TEAMS.A.trains.map((type, i) => {
+      const o = option(type, 'QRT'[i], () => game.train(type));
+      o.b.addEventListener('contextmenu', () => game.sim.cancel('A', type));
+      o.b.title += '. Right-click to cancel one';
+      return o;
     });
+    this.builds = TEAMS.A.builds.map((type, i) => option(type, i + 1, () => game.command.planFor(type)));
+    $('trains').append(...this.trains.map((o) => o.b));
+    $('builds').append(...this.builds.map((o) => o.b));
+    for (const name of ['train', 'build']) $(`tab-${name}`).addEventListener('click', () => this.tab(name));
+    this.tab('train');
+    $('rule').addEventListener('click', () => {
+      const { sim } = game;
+      sim.setRule('A', RULES[(RULES.indexOf(sim.teams.A.rule) + 1) % RULES.length]);
+    });
+    $('aid').addEventListener('click', () => game.command.planAid());
+    $('idle').addEventListener('click', () => game.command.nextIdle());
     $('all').addEventListener('click', () => game.command.all());
-    $('stop').addEventListener('click', () => game.sim.orderStop([...game.view.selected]));
+    $('stop').addEventListener('click', () => game.stop());
     $('drop').addEventListener('click', () => game.dropIn());
     $('pause').addEventListener('click', () => game.pause());
     $('sound').addEventListener('click', () => game.mute());
@@ -44,10 +56,21 @@ export class Hud {
     $('hud').addEventListener('click', (e) => { if (e.detail) e.target.closest('button')?.blur(); });
   }
 
+  /** Show what can be trained, or what can be built. */
+  tab(name) {
+    this.showing = name;
+    for (const n of ['train', 'build']) {
+      $(`${n}s`).hidden = n !== name;
+      $(`tab-${n}`).ariaPressed = n === name;
+    }
+    if (name === 'train') this.game.command?.unplan();
+  }
+
   reset(sim) {
     $('points').replaceChildren(...sim.points.map((p) => { const li = document.createElement('li'); li.title = p.name; return li; }));
     this.faces = '';
     this.story.reset(sim);
+    this.tab('train');
     $('notice').classList.remove('on');
   }
 
@@ -56,7 +79,7 @@ export class Hud {
     this.story.update(sim);
     text('scrap', Math.floor(me.scrap));
     text('income', `+${me.income.toFixed(1)}/s`);
-    text('army', sim.mission ? sim.recruits('A').length : `${sim.recruits('A').length}/${UNIT_CAP}`);
+    text('army', sim.mission ? sim.recruits('A').length : `${sim.supply('A')}/${sim.cap('A')}`);
     text('clock', `${Math.floor(sim.time / 60)}:${String(Math.floor(sim.time % 60)).padStart(2, '0')}`);
     for (const t of ['A', 'B']) if (sim.teams[t].hq) $(`hq${t}`).value = Math.max(0, sim.teams[t].hq.hp / UNITS.hq.hp);
     [...$('points').children].forEach((li, i) => {
@@ -67,32 +90,63 @@ export class Hud {
       li.ariaLabel = `${p.name}: ${p.owner === 'A' ? 'yours' : p.owner === 'B' ? 'theirs' : 'open'}`;
     });
 
-    for (const { type, b, n } of this.buttons) {
-      const waiting = me.queue.filter((j) => j.type === type).length;
-      const job = me.queue[0]?.type === type ? 1 - me.queue[0].left / UNITS[type].trainTime : 0;
+    text('rule', me.rule ? `below ${me.rule * 100}%` : 'never');
+    $('aid').disabled = !me.rule;
+    $('aid').classList.toggle('on', this.game.command.plan === 'aid');
+    const idle = this.game.command.idlers().length;
+    text('workers', sim.workers('A').length);
+    text('idle', `${idle} idle`);
+    $('idle').hidden = !idle;
+
+    const mine = sim.buildings('A'), ready = mine.filter((b) => b.built === 1);
+    for (const { type, b, note } of this.trains) {
+      const def = UNITS[type], from = ready.filter((v) => v.def.trains?.includes(type));
+      let waiting = 0, job = 0;
+      for (const v of from) {
+        waiting += v.queue.filter((j) => j.type === type).length;
+        if (v.queue[0]?.type === type) job = Math.max(job, 1 - v.queue[0].left / def.trainTime);
+      }
       b.style.setProperty('--job', job);
-      b.disabled = me.scrap < UNITS[type].cost && !waiting;
-      if (n.textContent !== (waiting ? `×${waiting}` : '')) n.textContent = waiting ? `×${waiting}` : '';
+      b.classList.toggle('off', !from.length || (me.scrap < def.cost && !waiting));
+      const label = from.length ? `${waiting ? `×${waiting}  ` : ''}${def.cost}` : `needs ${needs(type)}`;
+      if (note.textContent !== label) note.textContent = label;
+    }
+    for (const { type, b, note } of this.builds) {
+      const def = UNITS[type], open = !def.needs || sim.has('A', def.needs);
+      const site = mine.find((v) => v.type === type && v.built < 1);
+      b.style.setProperty('--job', site?.built ?? 0);
+      b.classList.toggle('off', !open || me.scrap < def.cost);
+      b.classList.toggle('on', this.game.command.plan === type);
+      const label = open ? String(def.cost) : `needs ${UNITS[def.needs].name.toLowerCase()}`;
+      if (note.textContent !== label) note.textContent = label;
     }
 
     const squad = [...view.selected].map((id) => sim.units.get(id)).filter(Boolean);
+    const one = this.game.command.building;
     const kinds = {};
     for (const u of squad) kinds[u.def.name] = (kinds[u.def.name] ?? 0) + 1;
-    text('who', squad.length ? Object.entries(kinds).map(([k, n]) => (k.startsWith('The ') ? k : `${n} ${k}${n > 1 ? 's' : ''}`)).join(', ') : 'No one selected');
-    $('drop').disabled = $('stop').disabled = !squad.length;
-    const ids = squad.map((u) => u.id).join();
+    text('who', squad.length ? Object.entries(kinds).map(([k, n]) => (k.startsWith('The ') || one ? k : `${n} ${k}${n > 1 ? 's' : ''}`)).join(', ') : 'No one selected');
+    text('about', !one ? '' : one.built < 1 ? `Being built, ${Math.floor(one.built * 100)}%` : `${one.def.role}. ${Math.ceil(one.hp)}/${one.def.hp}`);
+    text('stop-label', one ? 'Take down' : 'Hold');
+    $('stop').disabled = !squad.length || one?.type === 'hq';
+    $('drop').disabled = !squad.some((u) => u.def.hands);
+    // Faces: who's in the squad, or what a building has in its queue.
+    const faces = one
+      ? one.queue.map((j, i) => ({ key: `${i}${j.type}`, def: UNITS[j.type], fill: i ? 0 : 1 - j.left / UNITS[j.type].trainTime, tip: 'Cancel', press: () => sim.cancel('A', j.type, one.id) }))
+      : squad.map((u) => ({ key: u.id, def: u.def, fill: u.hp / u.def.hp, tip: 'Pick only', press: () => this.game.command.select([u.id]) }));
+    const ids = (one?.id ?? '') + faces.map((f) => f.key).join();
     if (ids !== this.faces) {
       this.faces = ids;
-      $('faces').replaceChildren(...squad.map((u) => {
+      $('faces').replaceChildren(...faces.map((f) => {
         const b = document.createElement('button');
-        b.textContent = u.def.name.replace('The ', '').slice(0, 2);
-        b.classList.toggle('hero', !!u.def.hero);
-        b.title = `Pick only this ${u.def.name}`;
-        b.addEventListener('click', () => this.game.command.select([u.id]));
+        b.textContent = f.def.name.replace('The ', '').slice(0, 2);
+        b.classList.toggle('hero', !!f.def.hero);
+        b.title = `${f.tip} this ${f.def.name}`;
+        b.addEventListener('click', f.press);
         return b;
       }));
     }
-    squad.forEach((u, i) => $('faces').children[i].style.setProperty('--hp', u.hp / u.def.hp));
+    faces.forEach((f, i) => $('faces').children[i].style.setProperty('--hp', f.fill));
 
     const u = this.game.soldier.unit;
     if (u) {
@@ -148,6 +202,8 @@ export class Hud {
     g.clearRect(0, 0, n, n);
     g.fillStyle = '#5a4a86';
     for (const o of sim.obstacles) g.fillRect(X(o.x - o.w / 2), X(o.z - o.d / 2), o.w * k, o.d * k);
+    g.fillStyle = '#f9a23c';
+    for (const h of sim.heaps) if (h.left > 0) { g.beginPath(); g.arc(X(h.x), X(h.z), 1.5 + 2.5 * (h.left / h.full), 0, 7); g.fill(); }
     for (const p of sim.points) {
       g.strokeStyle = paint(p.owner);
       g.lineWidth = 2;
@@ -155,7 +211,7 @@ export class Hud {
     }
     for (const u of sim.units.values()) {
       g.fillStyle = view.selected.has(u.id) || u.id === this.game.soldier.id ? '#fff' : paint(u.team);
-      const s = u.def.hero ? 7 : u.type === 'hq' ? 12 : u.def.building ? 5 : u.def.radius > 1 ? 6 : 4;
+      const s = u.def.hero ? 7 : u.type === 'hq' ? 12 : u.def.building ? 4 + u.def.radius * 1.6 : u.def.worker ? 3 : u.def.radius > 1 ? 6 : 4;
       g.fillRect(X(u.x) - s / 2, X(u.z) - s / 2, s, s);
     }
     const corners = [[0, 0], [innerWidth, 0], [innerWidth, innerHeight], [0, innerHeight]].map(([x, y]) => view.toGround(x, y));
@@ -179,6 +235,9 @@ export class Hud {
   pain() { $('hurt').animate([{ opacity: 0.75 }, { opacity: 0 }], 350); }
 }
 
+/** The building that trains a unit, by name. */
+const needs = (type) => Object.values(UNITS).find((d) => d.building && d.trains?.includes(type)).name.toLowerCase();
+
 function text(id, value) {
   const el = $(id);
   value = String(value);
@@ -190,14 +249,16 @@ export class Tips {
   constructor(touch) {
     this.done = new Set();
     this.list = touch ? [
+      ['build', 'Open Build, choose Workshop and tap clear ground by your base'],
       ['select', 'Tap one of your soldiers, or press Whole army'],
       ['send', 'Tap a ringed scrap point to take it'],
-      ['train', 'Train more soldiers with your scrap'],
+      ['train', 'Train soldiers with your scrap, and more scavengers to earn it'],
       ['drop', 'Pick a hero and press Drop in'],
     ] : [
+      ['build', 'Press B then 1, and click clear ground by your base to build a workshop'],
       ['select', 'Drag a box around your soldiers, or press E for everyone'],
       ['send', 'Right-click a ringed scrap point to take it'],
-      ['train', 'Press R to train another Saboteur'],
+      ['train', 'Press R to train a Saboteur, or Q for another Scavenger to bring in scrap'],
       ['drop', 'Select a hero and press F to fight as them'],
     ];
     this.show();
