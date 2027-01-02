@@ -24,6 +24,8 @@ export const LOOK = {
   uplink: { model: 'satellite_dish', height: 3.4 },
   reactor: { model: 'generator_large', height: 1.9 },
   projector: { model: 'generator', height: 1.5 },
+  larper: { model: 'hooded_adventurer', height: 2.05, run: 'Run_Shoot', idle: 'Idle_Gun_Pointing', shoot: 'Idle_Gun_Shoot', stride: 6, muzzle: [0.2, 1.45, 1], gun: 'blaster_n', tint: 0xffa35c },
+  wall: { model: 'barrels', fit: [2.8, 1.5, 2.2] },
   turret: { model: 'turret_double', height: 2.1, muzzle: [0, 1.6, 1.3] },
   hq: { model: 'hangar', height: 4 },
 };
@@ -287,7 +289,7 @@ export class View {
   addUnit(u) {
     const secret = this.secret(u), look = LOOK[secret ? 'depot' : u.type];
     const root = new T.Group();
-    const model = this.make(look.model, { ...look, tint: u.def.building && u.type !== 'turret' && u.team === 'B' ? 0x7f9cff : u.def.building && look.fit ? 0xffc890 : null });
+    const model = this.make(look.model, { ...look, tint: u.def.building && u.type !== 'turret' && u.team === 'B' ? 0x7f9cff : look.tint ?? (u.def.building && look.fit ? 0xffc890 : null) });
     root.add(model);
     const color = teamColor(u.team);
     const r = u.def.radius * 1.25;
@@ -313,7 +315,7 @@ export class View {
     }
     const v = { u, root, model, ring, bar, fill, look, action: null, x: u.x, z: u.z, yaw: u.def.building && u.type !== 'turret' ? 0 : u.yaw };
     if (look.back) v.sack = root.children.at(-1);
-    if (u.def.building) { v.secret = secret; for (const o of this.trim(secret ? { ...u, type: 'depot' } : u, color)) root.add(o); if (u.built < 1) { v.frame = this.scaffold(u); root.add(v.frame); } }
+    if (u.def.building) { v.secret = secret; v.team = u.team; for (const o of this.trim(secret ? { ...u, type: 'depot' } : u, color)) root.add(o); if (u.built < 1) { v.frame = this.scaffold(u); root.add(v.frame); } }
     if (look.gun) {
       v.gun = this.make(look.gun, { height: 0.3 });
       v.hand = model.getObjectByName('WristR') ?? model.getObjectByName('Wrist.R');
@@ -403,6 +405,11 @@ export class View {
     const put = (name, height, x, z, y = 0, turn = 0) => { const o = this.make(name, { height }); o.position.set(x, y, z); o.rotation.y = turn; return o; };
     const lamp = (x, y, z) => { const m = new T.Mesh(BALL, glow(color)); m.scale.setScalar(0.2); m.position.set(x, y, z); return m; };
     if (u.type === 'workshop') return [put('barrels', 0.7, -1.2, 1.1, 2.6), lamp(1.4, 3.1, 1.4)];
+    if (u.type === 'wall') { // a plate in the owner's colour: rocks can't be broken, these can
+      const plate = new T.Mesh(CUBE, toon(color));
+      plate.scale.set(2.8, 0.45, 0.3); plate.position.y = 1.75; plate.castShadow = true;
+      return [plate];
+    }
     if (u.type === 'uplink') return [lamp(0, 3.5, 0), put('generator', 0.8, 1, 0.9)];
     if (u.type === 'reactor') {
       const core = new T.Mesh(BALL, glow(0x7df9ff)); core.scale.setScalar(0.65); core.position.set(0, 2.1, 0);
@@ -513,6 +520,26 @@ export class View {
     });
   }
 
+  /** Explosive barrels: red, and flashing once their fuse is lit, unless someone has hushed them. */
+  kegs(now) {
+    this.barrelViews ??= this.sim.barrels.map(() => {
+      const g = new T.Group();
+      const drum = new T.Mesh(PIPE, toon(0xb91c1c));
+      drum.scale.set(0.75, 1.4, 0.75); drum.position.y = 0.7; drum.castShadow = true;
+      const band = new T.Mesh(PIPE, toon(0xfacc15));
+      band.scale.set(0.79, 0.2, 0.79); band.position.y = 0.85;
+      g.add(drum, band);
+      this.scene.add(g);
+      return { g, band };
+    });
+    this.sim.barrels.forEach((b, i) => {
+      const { g, band } = this.barrelViews[i];
+      g.visible = !b.gone;
+      g.position.set(b.x, 0, b.z);
+      band.visible = !b.fuse || b.quiet || Math.sin(now * 18) > 0;
+    });
+  }
+
   /** An ultimate is winding up: a ring where it will land, that closes in as it does. */
   warn(e) {
     const color = e.team === 'A' ? 0xfbbf24 : 0xff3b3b;
@@ -531,6 +558,12 @@ export class View {
       if (!u.def.abilities?.alt && !u.def.abilities?.ult) continue;
       const v = this.units.get(u.id);
       if (!v) continue;
+      if (u.hang > sim.time && !v.rope) { // the thread they hang from
+        v.rope = new T.Mesh(CUBE, glow(0xc7d2fe, 0.8));
+        v.rope.scale.set(0.05, 14, 0.05); v.rope.position.y = u.def.height + 7;
+        v.root.add(v.rope);
+      }
+      if (v.rope) v.rope.visible = u.hang > sim.time;
       const near = u.team === 'A' || (you ? Math.hypot(u.x - you.x, u.z - you.z) < 25 : mine.some((m) => Math.hypot(u.x - m.x, u.z - m.z) < 18));
       const ready = u.charge >= 1 && near && u !== you;
       if (ready && !v.spark) {
@@ -556,6 +589,12 @@ export class View {
     const v = this.units.get(e.id);
     if (kind === 'mend') {
       this.disc(at.x, at.z, 1.6, 0x67e8f9, 0.7, 0.5);
+    } else if (kind === 'song') {
+      this.disc(at.x, at.z, radius, 0xffa35c, 1.2, 0.25);
+    } else if (kind === 'lure') {
+      this.disc(at.x, at.z, 2, 0xffa35c, time, 0.5);
+    } else if (kind === 'decoys') {
+      this.disc(at.x, at.z, 4, 0xffa35c, 0.8, 0.4);
     } else if (kind === 'rally') {
       this.disc(at.x, at.z, radius, 0xfbbf24, 1.2, 0.22);
     } else if (kind === 'blast') {
@@ -650,6 +689,7 @@ export class View {
     }
     else if (e.type === 'ability') this.ability(e);
     else if (e.type === 'warn') this.warn(e);
+    else if (e.type === 'alarm') this.warn({ ...e, team: 'B' });
     else if (e.type === 'swing') this.swing(e);
     else if (e.type === 'silence') this.disc(e.x, e.z, e.radius, 0xffe066, 0.9, 0.4);
   }
@@ -678,7 +718,7 @@ export class View {
     const sim = this.sim;
     for (const u of sim.units.values()) {
       let v = this.units.get(u.id) ?? this.addUnit(u);
-      if (v.secret !== undefined && v.secret !== this.secret(u)) { this.scene.remove(v.root); v = this.addUnit(u); }
+      if (v.secret !== undefined && (v.secret !== this.secret(u) || v.team !== u.team)) { this.scene.remove(v.root); v = this.addUnit(u); }
       v.x = u.px === undefined ? u.x : u.px + (u.x - u.px) * alpha;
       v.z = u.pz === undefined ? u.z : u.pz + (u.z - u.pz) * alpha;
       v.y = u.py === undefined ? u.y : u.py + (u.y - u.py) * alpha;
@@ -760,6 +800,7 @@ export class View {
     });
     const post = sim.teams.A;
     this.shields(now);
+    this.kegs(now);
     this.telltales();
     this.aid.visible = !!post.aid && sim.kinds('A').some((type) => post.habits[type]?.hurt);
     if (post.aid) this.aid.position.set(post.aid.x, 0, post.aid.z);

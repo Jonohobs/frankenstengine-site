@@ -313,7 +313,7 @@ test('the Architect heals, and phasing stops at rocks', async () => {
 test('a fallen hero comes back; two people can pilot at once', async () => {
   const sim = await battle();
   const heroes = sim.army('A').filter((u) => u.def.hero);
-  assert.equal(heroes.length, 3);
+  assert.equal(heroes.length, 4);
   assert.ok(sim.possess(heroes[0].id) && sim.possess(heroes[1].id));
   assert.equal(sim.possess(heroes[0].id), false, 'already taken');
   sim.damage(heroes[0], 1e4);
@@ -411,4 +411,67 @@ test('marching soldiers leave with the next wave and push towards the enemy', as
   assert.equal(u.order.type, 'idle');
   run(sim, 22);
   assert.equal(u.order.type, 'amove');
+});
+
+test('pressing thread again mid-swing hangs, and once more drops', async () => {
+  const sim = await battle();
+  const u = sim.spawn('spinner', 'A', -30, 20);
+  sim.possess(u.id);
+  assert.ok(sim.use(u.id, 'move', { x: -10, z: 20 }));
+  run(sim, 0.3);
+  assert.ok(sim.use(u.id, 'move', { x: -10, z: 20 }));
+  const { x, y } = u;
+  run(sim, 1);
+  assert.ok(u.y === y && u.y >= 1.5 && u.x === x);
+  assert.ok(sim.use(u.id, 'move', { x: 0, z: 20 }));
+  run(sim, 1.5);
+  assert.equal(u.y, 0);
+});
+
+test('a barricade is cover from the other side, and a hero can take it over', async () => {
+  const sim = await battle();
+  const wall = sim.spawn('wall', 'A', -20, 0), mine = sim.spawn('saboteur', 'A', -20, 6), theirs = sim.spawn('sentry', 'B', -20, -6);
+  assert.equal(sim.clear(theirs, mine), false);
+  assert.equal(sim.clear(mine, theirs), true);
+  const hero = sim.spawn('editor', 'B', -17, 0);
+  sim.possess(hero.id);
+  run(sim, 3.5);
+  assert.equal(wall.team, 'B');
+});
+
+test('phantoms do no harm and fade, and outposts give their perk', async () => {
+  const sim = await battle();
+  const bard = sim.spawn('larper', 'A', -20, 0), foe = sim.spawn('sentry', 'B', -20, 20);
+  sim.possess(bard.id);
+  const army = sim.army('A').length;
+  bard.charge = 1;
+  sim.use(bard.id, 'ult', bard);
+  run(sim, 1.2);
+  const ghost = [...sim.units.values()].find((u) => u.fake);
+  assert.ok(ghost);
+  assert.equal(sim.army('A').length, army);
+  const hp = foe.hp;
+  sim.damage(foe, 20, ghost);
+  assert.equal(foe.hp, hp);
+  run(sim, 13);
+  assert.ok(![...sim.units.values()].some((u) => u.fake));
+  sim.points.find((p) => p.perk === 'power').owner = 'A';
+  const other = sim.spawn('warden', 'B', -20, 25);
+  sim.damage(other, 100, bard);
+  assert.ok(Math.abs(other.def.hp - other.hp - 110) < 1e-6);
+});
+
+test('a barrel needs damage, then alarms, then blows up both sides; the Larper hushes it', async () => {
+  const sim = await battle();
+  const keg = sim.barrels[0], a = sim.spawn('saboteur', 'A', keg.x + 2, keg.z), b = sim.spawn('sentry', 'B', keg.x - 2, keg.z);
+  sim.strike(keg, 30, a);
+  assert.equal(keg.fuse, 0);
+  sim.strike(keg, 40, a);
+  assert.ok(keg.fuse && !keg.quiet);
+  run(sim, 3.2);
+  assert.ok(keg.gone && !sim.units.has(a.id) && !sim.units.has(b.id));
+  const next = sim.barrels[1];
+  sim.spawn('larper', 'A', next.x + 8, next.z);
+  sim.strike(next, 100, null);
+  assert.ok(next.quiet);
 });

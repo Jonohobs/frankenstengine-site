@@ -185,6 +185,7 @@ export class Soldier {
     else if (e.code === 'KeyQ') this.ability('ult');
     else if (e.code === 'KeyG') this.rally();
     else if (e.code === 'KeyH') game.hud.toggleKit();
+    else if (e.code === 'KeyO') game.hud.togglePractice();
     else if (e.code === 'KeyC') this.point();
     else if (e.code === 'KeyT') this.swap();
   }

@@ -12,7 +12,8 @@ const ICONS = {
   jam: 'M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3', blast: 'M12 8a7 7 0 100 14 7 7 0 000-14zM15 9l3-4 3 1',
   web: 'M12 2v20M2 12h20M5 5l14 14M19 5L5 19M12 7l5 5-5 5-5-5z', thread: 'M4 20L18 6M11 5h8v8', yank: 'M20 4L9 15M9 7v8h8M5 19h2',
   mend: 'M9 4h6v5h5v6h-5v5H9v-5H4V9h5z', phase: 'M4 5l7 7-7 7M13 5l7 7-7 7', heal: 'M12 2a10 10 0 100 20 10 10 0 000-20zM12 7v10M7 12h10',
-  rally: 'M12 2l3 7h7l-6 4 3 8-7-5-7 5 3-8-6-4h7z', redact: 'M3 9h18v6H3z',
+  rally: 'M12 2l3 7h7l-6 4 3 8-7-5-7 5 3-8-6-4h7z', song: 'M9 18V5l10-2v13M9 18a3 3 0 11-6 0 3 3 0 016 0zM19 16a3 3 0 11-6 0 3 3 0 016 0z',
+  lure: 'M4 9h4l5-4v14l-5-4H4zM17 9a5 5 0 010 6', decoys: 'M8 8a3 3 0 100-6 3 3 0 000 6zM16 10a3 3 0 100-6 3 3 0 000 6zM2 20c0-8 12-8 12 0M12 21c0-7 10-7 10 0', redact: 'M3 9h18v6H3z',
 };
 const icon = (kind) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[kind] ?? ICONS.attack}"/></svg>`;
 
@@ -40,6 +41,11 @@ export class Hud {
     for (const name of ['train', 'build']) $(`tab-${name}`).addEventListener('click', () => this.tab(name));
     this.tab('train');
     this.habits = {};
+    // On while you're learning the moves. It's remembered once you switch it off.
+    this.practice = true;
+    try { this.practice = localStorage.getItem('rts-practice') !== 'off'; } catch { /* private window */ }
+    $('practice').addEventListener('click', (e) => { e.currentTarget.blur(); this.togglePractice(); });
+    $('practice').textContent = this.practiceLabel();
     try { this.habits = JSON.parse(localStorage.getItem('rts-habits')) ?? {}; } catch { /* private window: start fresh */ }
     for (const id of ['habits', 'habits-done']) $(id).addEventListener('click', () => this.orders());
     $('trip').addEventListener('click', () => game.trip());
@@ -81,6 +87,15 @@ export class Hud {
     box.hidden = false;
     clearTimeout(this.kitTimer);
     this.kitTimer = setTimeout(() => { box.hidden = true; }, 12000);
+  }
+
+  practiceLabel() { return `Cooldowns ${this.practice ? 'off' : 'on'} (O)`; }
+
+  togglePractice() {
+    this.practice = !this.practice;
+    if (this.game.sim) this.game.sim.practice = this.practice;
+    $('practice').textContent = this.practiceLabel();
+    try { localStorage.setItem('rts-practice', this.practice ? 'on' : 'off'); } catch { /* same */ }
   }
 
   toggleKit() {
@@ -265,7 +280,7 @@ export class Hud {
         const n = b.querySelector('i'), label = left === 0 ? '' : slot === 'ult' ? `${Math.floor(u.charge * 100)}%` : String(Math.ceil(left));
         if (n.textContent !== label) n.textContent = label;
       }
-      const held = sim.time < u.stunUntil ? 'Redacted' : sim.time < u.rootUntil ? 'Pinned' : '';
+      const held = sim.time < u.stunUntil ? 'Redacted' : sim.time < u.rootUntil ? 'Pinned' : u.hang > sim.time ? 'Hanging. Shift or Space to drop' : '';
       text('held', held || (u.def.worker ? sim.handJob(u) : ''));
     }
     this.signs();
