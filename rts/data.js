@@ -225,7 +225,7 @@ export const PERKS = {
 };
 // Explosive barrels. Nothing happens until one has taken enough damage; then it sounds an alarm and blows.
 export const BARREL = { hp: 60, fuse: 3, radius: 6, damage: 170, radiusHit: 0.8, height: 1.4, back: 60, hush: 10, throw: 20 };
-export const BARRELS = [[-14, 11], [14, -11], [-19, -15], [19, 15]];
+export const BARRELS = [[-14, 16], [14, -16], [-19, -15], [19, 15]]; // clear ground, mirrored
 
 export const HASTE = 1.35; // how much quicker the Larper's song makes you
 export const HACK_WALL = 3; // seconds a hero stands by an enemy barricade to turn it

@@ -239,3 +239,4 @@ body.touch.inside #leave{display:block}
 #vitals meter::-moz-meter-bar{background:#f4f6ff}
 #ammo{position:absolute;right:1.8rem;bottom:10rem;font:italic 700 2.2rem 'Orbitron',sans-serif;text-shadow:0 1px 5px #000}
 @media (max-width:700px){#vitals meter{width:120px}#vitals p{font-size:1.5rem}#ammo{right:.8rem;bottom:6.5rem;font-size:1.4rem}}
+#practice{position:absolute;right:1.6rem;top:4rem;pointer-events:auto;font-size:.75rem;opacity:.85}

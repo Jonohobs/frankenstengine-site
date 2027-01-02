@@ -39,6 +39,11 @@ export class Hud {
     for (const name of ['train', 'build']) $(`tab-${name}`).addEventListener('click', () => this.tab(name));
     this.tab('train');
     this.habits = {};
+    // On while you're learning the moves. It's remembered once you switch it off.
+    this.practice = true;
+    try { this.practice = localStorage.getItem('rts-practice') !== 'off'; } catch { /* private window */ }
+    $('practice').addEventListener('click', (e) => { e.currentTarget.blur(); this.togglePractice(); });
+    $('practice').textContent = this.practiceLabel();
     try { this.habits = JSON.parse(localStorage.getItem('rts-habits')) ?? {}; } catch { /* private window: start fresh */ }
     for (const id of ['habits', 'habits-done']) $(id).addEventListener('click', () => this.orders());
     $('trip').addEventListener('click', () => game.trip());
@@ -80,6 +85,15 @@ export class Hud {
     box.hidden = false;
     clearTimeout(this.kitTimer);
     this.kitTimer = setTimeout(() => { box.hidden = true; }, 12000);
+  }
+
+  practiceLabel() { return `Cooldowns ${this.practice ? 'off' : 'on'} (O)`; }
+
+  togglePractice() {
+    this.practice = !this.practice;
+    if (this.game.sim) this.game.sim.practice = this.practice;
+    $('practice').textContent = this.practiceLabel();
+    try { localStorage.setItem('rts-practice', this.practice ? 'on' : 'off'); } catch { /* same */ }
   }
 
   toggleKit() {

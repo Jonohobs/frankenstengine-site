@@ -91,6 +91,7 @@ export class Sim {
     this.pilots = new Map(); // unit id -> { ammo, reload }
     this.fallen = []; // heroes waiting to come back
     this.fields = []; // healing circles
+    this.practice = false; // for whoever is hand-driving: no cooldowns, ultimate always ready
     this.barrels = BARRELS.map(([x, z], id) => ({ id, x, z, home: { x, z }, hp: BARREL.hp, fuse: 0, quiet: false, gone: 0 }));
     this.points = POINTS.map((p, id) => ({ ...p, id, owner: null, claim: null, progress: 0 }));
     this.teams = {};
@@ -563,7 +564,8 @@ export class Sim {
     const u = this.units.get(id), a = u?.def.abilities?.[slot];
     // Pressing again mid-swing cuts the swing short, and once more drops you.
     if (slot === 'move' && a?.kind === 'thread' && (u.leap?.ability === a || u.hang > this.time)) return this.snap(u);
-    if (!a || a.kind === 'guard' || this.time < (u.ready[slot] ?? 0) || this.time < u.stunUntil || u.leap || u.casting || this.winner) return false;
+    const free = this.practice && this.pilots.has(id);
+    if (!a || a.kind === 'guard' || (!free && this.time < (u.ready[slot] ?? 0)) || this.time < u.stunUntil || u.leap || u.casting || this.winner) return false;
     if (slot === 'ult' && u.charge < 1) return false;
     if (slot === 'move' && this.time < u.rootUntil) return false;
     const d = Math.max(0.01, dist(u, point));
@@ -590,7 +592,7 @@ export class Sim {
       u.leap = { from: { x: u.x, y: u.y, z: u.z }, to, t: 0, time, arc: a.arc * Math.min(1, dist(u, to) / 14), ability: a };
       this.halt(u);
     } else if (!this.effect(u, a, at)) return false;
-    u.ready[slot] = this.time + a.cooldown;
+    u.ready[slot] = free ? 0 : this.time + a.cooldown;
     this.emit('ability', { id, team: u.team, kind: a.kind, slot, from: { x: u.x, z: u.z }, at: u.leap?.to ?? at, radius: a.radius, time: a.time });
     return true;
   }
@@ -700,6 +702,7 @@ export class Sim {
     for (const u of this.units.values()) {
       if (!u.def.abilities?.ult) continue;
       this.gain(u, dt / ULT.trickle);
+      if (this.practice && this.pilots.has(u.id) && !u.casting) u.charge = 1;
       if (!u.casting || this.time < u.casting.until) continue;
       const a = u.def.abilities.ult, at = u.casting.at ?? { x: u.x, z: u.z };
       this.effect(u, a, at);
