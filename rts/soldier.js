@@ -29,6 +29,7 @@ export class Soldier {
     addEventListener('mousedown', (e) => {
       if (!this.live || this.game.touch) return;
       if (!document.pointerLockElement) this.grab();
+      if (e.button === 1) { e.preventDefault(); this.swap(); }
       if (e.button === 0) this.trigger = true;
       if (e.button === 2) this.scoped = true;
     });
@@ -77,12 +78,12 @@ export class Soldier {
     this.pitch = Math.max(-1.3, Math.min(1.3, this.pitch + pitch));
   }
 
-  enter(id) {
+  enter(id, yaw) {
     this.id = id;
     const u = this.unit;
     this.letGo();
     this.cursor = null;
-    this.yaw = u.yaw; this.pitch = -0.04; this.zoom = 0; this.kick = 0;
+    this.yaw = yaw ?? u.yaw; if (yaw === undefined) this.pitch = -0.04; this.zoom = 0; this.kick = 0;
     this.followers = false;
     if (this.kind !== u.type) this.third = !!u.def.hands.third;
     this.kind = u.type;
@@ -162,6 +163,7 @@ export class Soldier {
     else if (e.code === 'KeyE') this.ability('power');
     else if (e.code === 'KeyQ') this.rally();
     else if (e.code === 'KeyC') this.point();
+    else if (e.code === 'KeyT') this.swap();
   }
 
   ability(slot) {
@@ -178,6 +180,29 @@ export class Soldier {
     const u = this.unit, d = this.dir();
     const { at } = this.game.sim.trace(u.team, this.eye(), d, reach);
     return { x: at.x, z: at.z };
+  }
+
+  /** The comrade you're looking at, if you could step into them. */
+  gaze() {
+    const u = this.unit, d = this.dir(), { sim } = this.game;
+    let best = null, closest = Infinity;
+    for (const v of sim.units.values()) {
+      if (v === u || v.team !== u.team || !v.def.hands || sim.pilots.has(v.id)) continue;
+      const x = v.x - u.x, z = v.z - u.z, far = Math.hypot(x, z);
+      if (far < 0.5 || far > 110 || x * d.x + z * d.z <= 0) continue;
+      const side = Math.abs(Math.atan2(x * d.z - z * d.x, x * d.x + z * d.z));
+      const rise = Math.abs(Math.atan2(v.y + v.def.height * 0.55 - u.y - u.def.eye, far) - this.pitch);
+      // Forgiving: about a body either side, and never less than a couple of degrees.
+      const off = Math.max(side / Math.max(0.045, Math.atan((v.def.radius * 1.5) / far)), rise / Math.max(0.07, Math.atan((v.def.height * 0.8) / far)));
+      if (off < 1 && off < closest && sim.clear(u, v)) { closest = off; best = v; }
+    }
+    return best;
+  }
+
+  /** Step straight into whoever you're looking at. */
+  swap() {
+    const v = this.gaze();
+    if (v) this.game.join(v, true); else this.game.say('Look at one of your own to become them');
   }
 
   nearby() {

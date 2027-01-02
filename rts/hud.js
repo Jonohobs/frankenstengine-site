@@ -1,5 +1,5 @@
 // Everything around the battlefield: numbers, buttons, the map.
-import { RULES, UNITS, TEAMS, HALF, OBSTACLES, CAPTURE_TIME } from './data.js';
+import { RULES, HABITS, HACK, DOCTRINES, UNITS, TEAMS, HALF, OBSTACLES, CAPTURE_TIME } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 const GREEN = '#22c55e', RED = '#ef4444', GREY = '#8d8aa8';
@@ -27,10 +27,11 @@ export class Hud {
     $('builds').append(...this.builds.map((o) => o.b));
     for (const name of ['train', 'build']) $(`tab-${name}`).addEventListener('click', () => this.tab(name));
     this.tab('train');
-    $('rule').addEventListener('click', () => {
-      const { sim } = game;
-      sim.setRule('A', RULES[(RULES.indexOf(sim.teams.A.rule) + 1) % RULES.length]);
-    });
+    this.habits = {};
+    try { this.habits = JSON.parse(localStorage.getItem('rts-habits')) ?? {}; } catch { /* private window: start fresh */ }
+    for (const id of ['habits', 'habits-done']) $(id).addEventListener('click', () => this.orders());
+    $('trip').addEventListener('click', () => game.trip());
+    $('swap').addEventListener('click', () => game.soldier.swap());
     $('aid').addEventListener('click', () => game.command.planAid());
     $('idle').addEventListener('click', () => game.command.nextIdle());
     $('all').addEventListener('click', () => game.command.all());
@@ -54,6 +55,64 @@ export class Hud {
     $('hud').addEventListener('click', (e) => { if (e.detail) e.target.closest('button')?.blur(); });
   }
 
+  /** The table of default behaviours, one row for each kind of unit. */
+  orders() {
+    const box = $('orders'), { sim } = this.game;
+    box.hidden = !box.hidden;
+    if (box.hidden) return;
+    this.game.command.unplan();
+    const pick = (type, key, options) => {
+      const s = document.createElement('select');
+      for (const [value, label] of options) s.add(new Option(label, value));
+      s.value = String(sim.habit({ team: 'A', type })[key]);
+      s.ariaLabel = `${UNITS[type].name}: ${{ idle: 'when free', first: 'goes for', hurt: 'pulls back', powers: 'powers' }[key]}`;
+      s.addEventListener('change', () => {
+        const value = key === 'hurt' ? Number(s.value) : key === 'powers' ? s.value === 'true' : s.value;
+        sim.setHabit('A', type, { [key]: value });
+        this.habits[type] = { ...this.habits[type], [key]: value };
+        try { localStorage.setItem('rts-habits', JSON.stringify(this.habits)); } catch { /* same */ }
+      });
+      return s;
+    };
+    $('habit-rows').replaceChildren(...sim.kinds('A').map((type) => {
+      const d = UNITS[type], row = document.createElement('tr'), name = document.createElement('th');
+      name.textContent = d.name;
+      const cells = [
+        pick(type, 'idle', Object.entries(d.worker ? HABITS.work : HABITS.idle)),
+        d.worker ? null : pick(type, 'first', Object.entries(HABITS.first)),
+        pick(type, 'hurt', RULES.map((v) => [v, v ? `Below ${v * 100}%` : 'Never'])),
+        d.hero ? pick(type, 'powers', [['true', 'Use them'], ['false', 'Leave to me']]) : null,
+      ];
+      const heads = ['When free', 'Goes for', 'Pulls back', 'Powers'];
+      row.append(name, ...cells.map((c, i) => { const td = document.createElement('td'); td.dataset.head = heads[i]; if (c) td.append(c); else td.className = 'none'; return td; }));
+      return row;
+    }));
+    $('habit-rows').querySelector('select').focus({ preventScroll: true });
+  }
+
+  /** What the listening post has found out, a stage at a time. */
+  intercepts() {
+    const { sim } = this.game, { intel } = sim.teams.A, box = $('intel');
+    const on = intel.stage > 0 || sim.has('A', 'uplink');
+    box.hidden = !on;
+    if (!on) return;
+    const theirs = sim.buildings('B', 'projector').filter((p) => p.built === 1), up = theirs.filter((p) => p.up);
+    const charge = theirs.reduce((n, p) => n + (p.charge ?? 0), 0) / Math.max(1, theirs.length * UNITS.projector.shield);
+    const plants = sim.buildings('B', 'reactor').length, rule = DOCTRINES[sim.teams.B.doctrine];
+    const known = intel.stage, n = (v, one, many) => `${v} ${v === 1 ? one : many}`;
+    text('intel-layers', known > 0 ? (theirs.length ? `${n(up.length, 'layer', 'layers')} up, ${Math.round(charge * 100)}% charged` : 'None yet') : 'Unknown');
+    text('intel-sources', known > 1 ? (theirs.length ? `${n(theirs.length, 'projector', 'projectors')}, marked` : 'None yet') : 'Unknown');
+    text('intel-power', known > 2 ? (plants ? `${n(plants, 'power plant', 'power plants')}, marked` : 'None yet') : 'Unknown');
+    text('intel-rule', known > 3 ? `${rule.name}. ${rule.says}` : 'Unknown');
+    text('intel-counter', known > 3 ? rule.counter : '');
+    const done = known >= HACK.stages.length;
+    $('intel-bar').hidden = done;
+    $('intel-bar').value = intel.progress / HACK.need;
+    text('intel-hint', done ? '' : intel.rate === 0 ? 'No signal. The listening post is down' : intel.tapped ? 'Strong signal: someone is close to their base' : 'Hold points or get close to their buildings to speed this up');
+    $('trip').hidden = !done || this.game.role === 'hero' || !theirs.length;
+    $('trip').classList.toggle('off', sim.teams.A.scrap < HACK.tripCost);
+  }
+
   /** Show what can be trained, or what can be built. */
   tab(name) {
     this.showing = name;
@@ -68,6 +127,7 @@ export class Hud {
     $('points').replaceChildren(...sim.points.map((p) => { const li = document.createElement('li'); li.title = p.name; return li; }));
     this.faces = '';
     this.tab('train');
+    $('orders').hidden = true;
     $('notice').classList.remove('on');
   }
 
@@ -86,8 +146,7 @@ export class Hud {
       li.ariaLabel = `${p.name}: ${p.owner === 'A' ? 'yours' : p.owner === 'B' ? 'theirs' : 'open'}`;
     });
 
-    text('rule', me.rule ? `below ${me.rule * 100}%` : 'never');
-    $('aid').disabled = !me.rule;
+    this.intercepts();
     $('aid').classList.toggle('on', this.game.command.plan === 'aid');
     const idle = this.game.command.idlers().length;
     text('workers', sim.workers('A').length);
@@ -145,6 +204,9 @@ export class Hud {
     faces.forEach((f, i) => $('faces').children[i].style.setProperty('--hp', f.fill));
 
     const u = this.game.soldier.unit;
+    const look = u && this.game.soldier.gaze();
+    $('swap').hidden = !look;
+    if (look) text('swap-name', look.def.name);
     if (u) {
       const p = sim.pilots.get(u.id), { mag } = u.def.hands;
       $('hp').value = u.hp / u.def.hp;
@@ -171,14 +233,18 @@ export class Hud {
   /** On the ground, the scrap points and bases are marked on the horizon. */
   signs() {
     const { sim, view, soldier } = this.game, u = soldier.unit, box = $('signs');
-    box.hidden = !u;
-    if (!u) return;
-    const marks = [...sim.points.map((p) => ({ x: p.x, z: p.z, y: 3, name: p.name, team: p.owner })),
+    // What hacking has turned up is marked from overhead too.
+    const found = [
+      ...(sim.knows('A', 'sources') ? sim.buildings('B', 'projector').map((b) => ({ x: b.x, z: b.z, y: 3.6, name: b.up ? 'Projector' : 'Projector, down', team: 'B' })) : []),
+      ...(sim.knows('A', 'power') ? sim.buildings('B', 'reactor').map((b) => ({ x: b.x, z: b.z, y: 3.4, name: 'Power plant', team: 'B' })) : []),
+    ];
+    const marks = !u ? found : [...found, ...sim.points.map((p) => ({ x: p.x, z: p.z, y: 3, name: p.name, team: p.owner })),
       { ...sim.teams.B.hq, y: 5.5, name: 'Their base', team: 'B' }];
+    while (box.children.length > marks.length) box.lastChild.remove();
     while (box.children.length < marks.length) box.append(document.createElement('span'));
     const taken = [];
     marks.forEach((m, i) => {
-      const el = box.children[i], at = view.toScreen(m.x, m.y, m.z), d = Math.hypot(m.x - u.x, m.z - u.z);
+      const el = box.children[i], at = view.toScreen(m.x, m.y, m.z), d = u ? Math.hypot(m.x - u.x, m.z - u.z) : 99;
       el.hidden = !at || at.x < 0 || at.x > innerWidth || at.y < 0 || d < 7;
       if (el.hidden) return;
       let y = Math.max(76, at.y);
@@ -186,7 +252,7 @@ export class Hud {
       taken.push({ x: at.x, y });
       el.style.transform = `translate(${at.x}px, ${y}px) translate(-50%, -100%)`;
       el.style.color = m.team === 'A' ? '#4ade80' : m.team === 'B' ? '#f87171' : '#dcdce6';
-      const label = `${m.name} ${Math.round(d)}m`;
+      const label = u ? `${m.name} ${Math.round(d)}m` : m.name;
       if (el.textContent !== label) el.textContent = label;
     });
   }
@@ -203,6 +269,13 @@ export class Hud {
       g.strokeStyle = paint(p.owner);
       g.lineWidth = 2;
       g.beginPath(); g.arc(X(p.x), X(p.z), 7, 0, 7); g.stroke();
+    }
+    for (const team of ['A', 'B']) {
+      for (const p of sim.buildings(team, 'projector')) {
+        if (!p.up) continue;
+        g.fillStyle = team === 'A' ? '#22c55e22' : '#ef444422';
+        g.beginPath(); g.arc(X(p.x), X(p.z), p.def.cover * k, 0, 7); g.fill();
+      }
     }
     for (const u of sim.units.values()) {
       g.fillStyle = view.selected.has(u.id) || u.id === this.game.soldier.id ? '#fff' : paint(u.team);
@@ -248,13 +321,13 @@ export class Tips {
       ['select', 'Tap one of your soldiers, or press Whole army'],
       ['send', 'Tap a ringed scrap point to take it'],
       ['train', 'Train soldiers with your scrap, and more scavengers to earn it'],
-      ['drop', 'Pick a hero and press Drop in'],
+      ['drop', 'Pick anyone and press Drop in to become them'],
     ] : [
       ['build', 'Press B then 1, and click clear ground by your base to build a workshop'],
       ['select', 'Drag a box around your soldiers, or press E for everyone'],
       ['send', 'Right-click a ringed scrap point to take it'],
       ['train', 'Press R to train a Saboteur, or Q for another Scavenger to bring in scrap'],
-      ['drop', 'Select a hero and press F to fight as them'],
+      ['drop', 'Middle-click one of your soldiers to become them'],
     ];
     this.show();
   }

@@ -21,6 +21,9 @@ const LOOK = {
   workshop: { model: 'building_c', fit: [4.2, 3, 4.4] },
   depot: { model: 'generator', height: 2 },
   foundry: { model: 'building_e', fit: [5.2, 2.9, 4.4] },
+  uplink: { model: 'satellite_dish', height: 3.4 },
+  reactor: { model: 'generator_large', height: 1.9 },
+  projector: { model: 'generator', height: 1.5 },
   turret: { model: 'turret_double', height: 2.1, muzzle: [0, 1.6, 1.3] },
   hq: { model: 'hangar', height: 4 },
 };
@@ -49,6 +52,7 @@ export class View {
     this.selected = new Set();
     this.eyes = null; // the unit the player is driving
     this.ghosts = {};
+    this.domes = new Map();
     this.hidden = null; // the unit whose eyes we're behind
     this.v = new T.Vector3();
   }
@@ -230,6 +234,8 @@ export class View {
     for (const v of [...this.units.values(), ...this.fading]) this.scene.remove(v.root);
     for (const f of this.fx) this.scene.remove(f.o);
     this.units.clear(); this.fading = []; this.fx = [];
+    for (const s of this.domes.values()) this.scene.remove(s.dome, s.wire);
+    this.domes.clear();
     this.selected.clear();
     this.hidden = null;
     this.points?.forEach((p) => this.scene.remove(p.g));
@@ -271,7 +277,7 @@ export class View {
   }
 
   addUnit(u) {
-    const look = LOOK[u.type];
+    const secret = this.secret(u), look = LOOK[secret ? 'depot' : u.type];
     const root = new T.Group();
     const model = this.make(look.model, { ...look, tint: u.def.building && u.type !== 'turret' && u.team === 'B' ? 0x7f9cff : u.def.building && look.fit ? 0xffc890 : null });
     root.add(model);
@@ -299,7 +305,7 @@ export class View {
     }
     const v = { u, root, model, ring, bar, fill, look, action: null, x: u.x, z: u.z, yaw: u.def.building && u.type !== 'turret' ? 0 : u.yaw };
     if (look.back) v.sack = root.children.at(-1);
-    if (u.def.building) { for (const o of this.trim(u, color)) root.add(o); if (u.built < 1) { v.frame = this.scaffold(u); root.add(v.frame); } }
+    if (u.def.building) { v.secret = secret; for (const o of this.trim(secret ? { ...u, type: 'depot' } : u, color)) root.add(o); if (u.built < 1) { v.frame = this.scaffold(u); root.add(v.frame); } }
     if (look.gun) {
       v.gun = this.make(look.gun, { height: 0.3 });
       v.hand = model.getObjectByName('WristR') ?? model.getObjectByName('Wrist.R');
@@ -335,11 +341,70 @@ export class View {
     return v;
   }
 
+  /** Their shield buildings look like any depot until a listening post finds them out. */
+  secret(u) {
+    return u.team === 'B' && ((u.type === 'projector' && !this.sim.knows('A', 'sources')) || (u.type === 'reactor' && !this.sim.knows('A', 'power')));
+  }
+
+  /** Shield domes, and the power lines feeding them. */
+  shields(now) {
+    const { sim } = this, live = new Set();
+    for (const p of sim.units.values()) {
+      if (p.type !== 'projector') continue;
+      live.add(p.id);
+      const s = this.domes.get(p.id) ?? this.makeDome(p);
+      const full = (p.charge ?? 0) / p.def.shield, hit = Math.max(0, 1 - (sim.time - (p.struckAt ?? -9)) / 0.5);
+      s.dome.visible = !!p.up;
+      s.dome.material.uniforms.power.value = 0.25 + 0.45 * full + hit * 0.9;
+      s.dome.material.uniforms.time.value = now;
+      const plant = (p.team === 'A' || sim.knows('A', 'power')) && sim.units.get(p.source);
+      s.wire.visible = !!plant;
+      if (plant && s.to !== plant.id) {
+        s.to = plant.id;
+        const a = new T.Vector3(plant.x, 1.6, plant.z), b = new T.Vector3(p.x, 1.6, p.z), mid = a.clone().lerp(b, 0.5).setY(0.5);
+        s.wire.geometry.dispose();
+        s.wire.geometry = new T.TubeGeometry(new T.QuadraticBezierCurve3(a, mid, b), 16, 0.07, 5);
+      }
+    }
+    for (const [id, s] of this.domes) if (!live.has(id)) { this.scene.remove(s.dome, s.wire); this.domes.delete(id); }
+  }
+
+  makeDome(p) {
+    const color = new T.Color(p.team === 'A' ? 0x4ade80 : 0xff6b6b);
+    const dome = new T.Mesh(DOME, new T.ShaderMaterial({
+      transparent: true, depthWrite: false, side: T.DoubleSide, fog: false,
+      uniforms: { color: { value: color }, power: { value: 0 }, time: { value: 0 } },
+      vertexShader: 'varying vec3 n, e, w; void main(){ w = position; vec4 m = modelViewMatrix * vec4(position,1.); n = normalMatrix * normal; e = -m.xyz; gl_Position = projectionMatrix * m; }',
+      fragmentShader: `uniform vec3 color; uniform float power, time; varying vec3 n, e, w;
+        void main(){ float rim = pow(1. - abs(dot(normalize(n), normalize(e))), 2.5);
+          float band = smoothstep(.93, 1., sin(w.y * 26. - time * 1.5)) * .18;
+          gl_FragColor = vec4(color, clamp((rim * .75 + .05 + band) * power, 0., .8)); }`,
+    }));
+    const n = this.domes.size % 3; // overlapping layers sit a little apart
+    dome.scale.set(p.def.cover - n * 0.5, 7.5 - n * 0.5, p.def.cover - n * 0.5);
+    dome.position.set(p.x, 0, p.z);
+    const wire = new T.Mesh(new T.BufferGeometry(), glow(color, 0.85));
+    this.scene.add(dome, wire);
+    const s = { dome, wire, to: null };
+    this.domes.set(p.id, s);
+    return s;
+  }
+
   /** What tells one building from another at a glance. */
   trim(u, color) {
     const put = (name, height, x, z, y = 0, turn = 0) => { const o = this.make(name, { height }); o.position.set(x, y, z); o.rotation.y = turn; return o; };
     const lamp = (x, y, z) => { const m = new T.Mesh(BALL, glow(color)); m.scale.setScalar(0.2); m.position.set(x, y, z); return m; };
     if (u.type === 'workshop') return [put('barrels', 0.7, -1.2, 1.1, 2.6), lamp(1.4, 3.1, 1.4)];
+    if (u.type === 'uplink') return [lamp(0, 3.5, 0), put('generator', 0.8, 1, 0.9)];
+    if (u.type === 'reactor') {
+      const core = new T.Mesh(BALL, glow(0x7df9ff)); core.scale.setScalar(0.65); core.position.set(0, 2.1, 0);
+      return [core, lamp(1.2, 1.9, 1)];
+    }
+    if (u.type === 'projector') {
+      const mast = new T.Mesh(PIPE, toon(0x50546a)); mast.scale.set(0.35, 1.6, 0.35); mast.position.y = 2; mast.castShadow = true;
+      const ball = new T.Mesh(BALL, glow(color)); ball.scale.setScalar(0.5); ball.position.y = 3;
+      return [mast, ball];
+    }
     if (u.type === 'depot') return [put('barrels', 1, 1.1, 1.1), lamp(0, 2.3, 0)];
     if (u.type === 'foundry') {
       const stack = new T.Mesh(PIPE, toon(0x50546a));
@@ -513,7 +578,13 @@ export class View {
     } else if (e.type === 'blast') this.blast(e.at, e.radius);
     else if (e.type === 'hurt') { const v = this.units.get(e.id); if (v) v.hurt = 0.12; }
     else if (e.type === 'died') this.kill(e);
-    else if (e.type === 'haul') {
+    else if (e.type === 'shielded') {
+      const v = this.units.get(e.id), by = this.units.get(e.by);
+      if (v && by && Math.random() < 0.4) { // the hit dies at the edge of the building
+        const d = Math.hypot(by.x - v.x, by.z - v.z) || 1, out = v.u.def.radius + 0.6;
+        this.flash(new T.Vector3(v.x + ((by.x - v.x) / d) * out, 1.8, v.z + ((by.z - v.z) / d) * out), 0.7, e.team === 'A' ? 0x86efac : 0xfca5a5);
+      }
+    } else if (e.type === 'haul') {
       const v = this.units.get(e.id), s = this.units.get(e.by);
       if (v && s) this.thread(new T.Vector3(), new T.Vector3(e.at.x, 2.6, e.at.z), 1.1, () => new T.Vector3(v.x, (v.y ?? 0) + 1.1, v.z));
       if (v && s) this.thread(new T.Vector3(s.x, 1.5, s.z), new T.Vector3(v.x, 1.1, v.z), 0.35);
@@ -550,7 +621,8 @@ export class View {
   frame(dt, alpha, now) {
     const sim = this.sim;
     for (const u of sim.units.values()) {
-      const v = this.units.get(u.id) ?? this.addUnit(u);
+      let v = this.units.get(u.id) ?? this.addUnit(u);
+      if (v.secret !== undefined && v.secret !== this.secret(u)) { this.scene.remove(v.root); v = this.addUnit(u); }
       v.x = u.px === undefined ? u.x : u.px + (u.x - u.px) * alpha;
       v.z = u.pz === undefined ? u.z : u.pz + (u.z - u.pz) * alpha;
       v.y = u.py === undefined ? u.y : u.py + (u.y - u.py) * alpha;
@@ -631,7 +703,8 @@ export class View {
       return true;
     });
     const post = sim.teams.A;
-    this.aid.visible = post.rule > 0;
+    this.shields(now);
+    this.aid.visible = sim.kinds('A').some((type) => post.habits[type]?.hurt);
     this.aid.position.set(post.aid.x, 0, post.aid.z);
     for (const { h, g } of this.heaps) {
       g.visible = h.left > 0;
@@ -707,6 +780,7 @@ const BEAM = new T.BoxGeometry(1, 1, 1);
 const BALL = new T.SphereGeometry(1, 12, 8);
 const CUBE = new T.BoxGeometry(1, 1, 1);
 const PIPE = new T.CylinderGeometry(0.5, 0.5, 1, 10);
+const DOME = new T.SphereGeometry(1, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2);
 const DISC = new T.CircleGeometry(1, 40);
 const TUBE = new T.CylinderGeometry(1, 1, 1, 40, 1, true);
 const CAGE = new T.IcosahedronGeometry(1, 1);

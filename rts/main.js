@@ -6,7 +6,7 @@ import { Command } from './command.js';
 import { Soldier } from './soldier.js';
 import { Hud, Tips } from './hud.js';
 import { Sound } from './audio.js';
-import { RULES, START, STEP, HEROES, UNITS, ALLY_PAY } from './data.js';
+import { RULES, START, HACK, STEP, HEROES, UNITS, ALLY_PAY } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -32,6 +32,7 @@ class Game {
       if (e.repeat || e.ctrlKey || e.metaKey) return;
       if (e.code === 'KeyP' && (this.playing || this.paused)) this.paused ? this.resume() : this.pause();
       if (e.code === 'KeyM') this.mute();
+      if (e.code === 'KeyJ' && this.playing && !this.soldier.unit) this.hud.orders();
     });
     $('start').addEventListener('click', () => this.begin('commander'));
     $('resume').addEventListener('click', () => this.resume());
@@ -62,6 +63,7 @@ class Game {
       nav, seed: Math.floor(Math.random() * 1e9), ai: helped ? ['A', 'B'] : ['B'], pay: { A: helped ? ALLY_PAY : 1 },
     });
     this.sim.setRule('A', RULES[1]);
+    for (const [type, habit] of Object.entries(this.hud.habits)) if (this.sim.kinds('A').includes(type)) this.sim.setHabit('A', type, habit);
     this.view.bind(this.sim);
     this.hud.reset(this.sim);
     this.command.look(START.rally.x - 7, START.rally.z + 6);
@@ -137,8 +139,18 @@ class Game {
       needs: `Build a ${def.needs && name(def.needs)} first`,
       building: `Build a ${name(Object.keys(UNITS).find((k) => UNITS[k].building && UNITS[k].trains?.includes(type)) ?? 'hq')} first`,
       workers: 'You need a worker to build that',
+      intel: 'Break all four of their codes first',
+      none: 'They have no shields to trip',
       blocked: 'No room there. Buildings need clear ground all round',
     }[why] ?? "You can't do that now");
+  }
+
+  /** Use everything the listening post found to knock their shields out. */
+  trip() {
+    if (!this.playing) return;
+    const no = this.sim.trip('A');
+    if (no === 'scrap') this.say(`Tripping their shields costs ${HACK.tripCost} scrap`);
+    else if (no) this.refuse(no);
   }
 
   /** Hold position, or take down the selected building. */
@@ -150,11 +162,13 @@ class Game {
 
   // ---- in and out of a soldier ----
 
-  dropIn() {
+  dropIn(pointed) {
     const { sim, view } = this;
     if (!this.playing || this.soldier.unit) return;
-    const squad = [...view.selected].map((id) => sim.units.get(id)).filter((u) => u?.def.hands && !sim.pilots.has(u.id));
-    if (!squad.length) { this.say('Select a soldier first'); return; }
+    // Whoever is under the cursor, or else the best of the selection.
+    const under = pointed ? view.unitAt(pointed.x, pointed.y, (u) => u.team === 'A' && u.def.hands) : null;
+    const squad = (under ? [under] : [...view.selected].map((id) => sim.units.get(id))).filter((u) => u?.def.hands && !sim.pilots.has(u.id));
+    if (!squad.length) { this.say(this.touch ? 'Select a soldier first' : 'Point at a soldier, or select one'); return; }
     const foes = [...sim.units.values()].filter((u) => u.team === 'B');
     const near = (u) => Math.min(...foes.map((f) => Math.hypot(f.x - u.x, f.z - u.z)));
     const u = squad.length === 1 ? squad[0] : squad.sort((a, b) => !!b.def.hero - !!a.def.hero || near(a) - near(b))[0]; // heroes first, then whoever's closest to the fight
@@ -162,11 +176,14 @@ class Game {
     this.tips.did('drop');
   }
 
-  join(u) {
+  join(u, swap = false) {
     if (!u || !this.sim.possess(u.id)) return;
+    const { yaw } = this.soldier;
+    if (swap) { this.sim.release(this.soldier.id); if (this.soldier.gun) this.soldier.gun.visible = false; }
     this.from = this.pose;
     this.blend = 0;
-    this.soldier.enter(u.id);
+    this.soldier.enter(u.id, swap ? yaw : undefined);
+    this.say(`You are ${u.def.hero ? u.def.name : `a ${u.def.name}`}`);
     this.sound.play('dash', { volume: 0.7 });
   }
 
@@ -287,6 +304,16 @@ class Game {
       this.say(e.team === 'B' ? 'A Censorate attack is on its way to your base' : 'Your commander is sending everyone at their base. Go with them');
       sound.play('boss', { volume: 0.6 });
     } else if (e.type === 'trained' && e.team === 'A') sound.play('confirm', { volume: 0.4 });
+    else if (e.type === 'intel' && e.team === 'A') {
+      this.say(INTERCEPTS[e.stage - 1]);
+      sound.play('level_up', { volume: 0.5, rate: 1.3 });
+    } else if (e.type === 'tripped') {
+      this.say(e.team === 'A' ? `Their shields are down for ${HACK.tripTime} seconds. Go!` : 'The Censorate tripped your shields');
+      sound.play('boss', { volume: 0.7 });
+    } else if (e.type === 'layer') {
+      this.say(e.team === 'A' ? 'One of your shields is down' : 'A shield layer is down');
+      sound.play('downed', { volume: 0.6, rate: 1.3 });
+    } else if (e.type === 'shielded') { if (e.by === inside && inside) sound.play('ui', { volume: 0.3, rate: 0.7 }); }
     else if (e.type === 'haul') sound.play('dash', { at, volume: 0.6, rate: 1.5 });
     else if (e.type === 'retreat' && e.team === 'A') {
       if (!this.explained) this.say(`${UNITS[sim.units.get(e.id)?.type]?.name ?? 'Someone'} is hurt and heading for the aid post`);
@@ -313,6 +340,13 @@ class Game {
     }, 3500);
   }
 }
+
+const INTERCEPTS = [
+  'Intercepted: now you can read how many shields they have',
+  'Intercepted: their shield projectors are marked',
+  'Intercepted: you can see what powers each shield',
+  'Intercepted: you know the rule their shields follow. You can trip them',
+];
 
 const game = new Game();
 globalThis.rts = game; // handy in the console, and used by the browser test
