@@ -7,7 +7,7 @@
 // so a networked game only has to carry these calls.
 import {
   UNITS, TEAMS, SKIRMISH, MAX_SUPPLY, POINT_INCOME, CAPTURE_TIME, CAPTURE_RADIUS, HALF, STEP,
-  HEROES, heroReturn, HEAP_RADIUS, START, HABIT, HANG, HASTE, HACK_WALL, BARREL, LOOT, ITEMS, BELT, HIGH, heightAt, rampOf, WAVE, LULL, AID, HAUL, SHIELD, DOCTRINES, HACK, WEAR, ULT, REFUND, GAP,
+  HEROES, heroReturn, HEAP_RADIUS, START, HABIT, HANG, HASTE, HACK_WALL, BARREL, LOOT, ITEMS, BELT, FLIP, HIGH, heightAt, rampOf, WAVE, LULL, AID, HAUL, SHIELD, DOCTRINES, HACK, WEAR, ULT, REFUND, GAP,
 } from './data.js';
 
 export const other = (team) => (team === 'A' ? 'B' : 'A');
@@ -159,7 +159,7 @@ export class Sim {
     const u = {
       id: this.nextId++, type, def, team, x, z, hp: def.hp, yaw: team === 'A' ? 2.3 : -0.8, vx: 0, vz: 0,
       order: { type: 'idle' }, guard: { x, z }, target: null, cooldown: this.random() * 0.4,
-      y: 0, vy: 0, leap: null, stunUntil: 0, rootUntil: 0, ready: { move: 0, power: 0, alt: 0 }, charge: 0, casting: null, boostUntil: 0, guarding: false, hang: 0, hasteUntil: 0, lured: null, fake: 0, hack: 0, floor: 0, item: null,
+      y: 0, vy: 0, leap: null, stunUntil: 0, rootUntil: 0, ready: { move: 0, power: 0, alt: 0 }, charge: 0, casting: null, boostUntil: 0, guarding: false, hang: 0, hasteUntil: 0, lured: null, fake: 0, hack: 0, floor: 0, item: null, trick: null,
       carry: 0, load: 0, heap: null, dest: null, stuck: 0, jam: 0, asideUntil: 0, hurtAt: -99, hurtBy: null, firedAt: -99, agent: null,
     };
     if (def.building) {
@@ -513,9 +513,16 @@ export class Sim {
     u.dest = null;
     u.heading = Math.hypot(dx, dz) > 0.1 ? { x: dx, z: dz } : null;
     u.agent.maxSpeed = u.def.speed * 1.6 + BELT.speed;
+    if (this.tricking(u) === 'flip' && !held) { // a backflip carries you back the way you were facing
+      dx = -Math.sin(yaw); dz = -Math.cos(yaw);
+    }
+    const pace = this.tricking(u) === 'flip' && !held ? u.def.speed * FLIP.back : speed;
     const ride = this.push(u);
-    u.agent.requestMoveVelocity({ x: dx * speed + ride.x, y: 0, z: dz * speed + ride.z });
+    u.agent.requestMoveVelocity({ x: dx * pace + ride.x, y: 0, z: dz * pace + ride.z });
   }
+
+  /** Which stunt someone is in the middle of, if any. */
+  tricking(u) { return u.trick && this.time < u.trick.at + u.trick.time ? u.trick.kind : null; }
 
   /** Hold a guard up, or drop it. */
   block(id, on) {
@@ -526,7 +533,11 @@ export class Sim {
   jump(id) {
     const u = this.piloted(id);
     if (u && u.hang) u.hang = 0; // let go
-    else if (u && u.y === 0 && !u.leap) u.vy = 8.4;
+    else if (u && u.y === 0 && !u.leap) {
+      const flip = u.type === 'larper' && this.time >= u.stunUntil && this.time >= u.rootUntil;
+      if (flip) u.trick = { kind: 'flip', at: this.time, time: FLIP.time };
+      u.vy = flip ? FLIP.jump : 8.4;
+    }
   }
 
   reload(id) {
@@ -631,6 +642,7 @@ export class Sim {
       if (!to || dist(u, to) < 1) return false;
       const time = dist(u, to) / a.speed;
       u.leap = { from: { x: u.x, y: u.y, z: u.z }, to, t: 0, time, arc: a.arc * Math.min(1, dist(u, to) / 14), ability: a };
+      if (u.type === 'larper') u.trick = { kind: 'roll', at: this.time, time };
       this.halt(u);
     } else if (!this.effect(u, a, at)) return false;
     u.ready[slot] = free ? 0 : this.time + a.cooldown;
@@ -1470,7 +1482,7 @@ export class Sim {
     const far = Math.min(1, dist(u, t) / u.def.range);
     const moving = Math.hypot(u.vx, u.vz) > 1 ? 0.6 : 1;
     // Someone dodging by hand is harder to hit than someone marching.
-    const dodge = t.leap ? 0.25 : this.pilots.has(t.id) && Math.hypot(t.vx, t.vz) > 3 ? 0.6 : 1;
+    const dodge = t.leap || this.tricking(t) ? 0.25 : this.pilots.has(t.id) && Math.hypot(t.vx, t.vz) > 3 ? 0.6 : 1;
     const hit = u.def.melee || this.random() < u.def.accuracy * moving * dodge * (t.floor > u.floor + 1 ? HIGH.uphill : 1) * Math.max(0.5, 1 - 0.35 * far) + (t.def.building ? 0.3 : 0);
     const miss = hit ? 0.2 : 1.6;
     const to = {

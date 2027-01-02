@@ -88,6 +88,7 @@ export class Hud {
       const a = abilities[slot];
       if (a) rows.push([key, a.kind, slot === 'ult' ? `${a.name}, ultimate` : a.name, slot === 'ult' ? `${a.tip}. Charges as you fight` : a.tip]);
     }
+    if (u.type === 'larper') rows.push(['Space', 'phase', 'Backflip', 'Flip up and back, out of reach']);
     if (!abilities.alt && hands.scopeFov) rows.push(['Right mouse', 'heal', 'Scope', 'Hold to zoom in']);
     box.querySelector('ul').innerHTML = rows.map(([key, kind, name, tip]) => `<li>${icon(kind)}<kbd>${key}</kbd><b>${name}</b><small>${tip}</small></li>`).join('');
     text('kit-name', u.def.name);

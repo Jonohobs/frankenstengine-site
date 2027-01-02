@@ -20,6 +20,7 @@ export const HABITS = {
 // Ultimates charge by fighting (and slowly by themselves), and wind up before they land.
 export const ULT = { trickle: 90, damage: 900, heal: 700, windup: 1, fizzle: 0.5 };
 
+export const FLIP = { time: 0.8, jump: 9.5, back: 1.3 }; // the Larper's backflip: how long, how high, how fast backwards
 export const HANG = 4; // seconds the Spinner can hang from a cut thread
 
 export const HABIT = { idle: 'guard', first: 'near', hurt: 0, powers: true };
@@ -104,12 +105,12 @@ export const UNITS = {
     },
   },
   larper: {
-    name: 'The Larper', role: 'Bard', team: 'A', hero: true, hp: 250, speed: 6, radius: 0.55, height: 2, eye: 1.75,
+    name: 'The Larper', role: 'Acrobat', team: 'A', hero: true, hp: 250, speed: 6, radius: 0.55, height: 2, eye: 1.75,
     range: 17, damage: 12, cooldown: 0.5, accuracy: 0.75,
-    blurb: 'An AI voice bard. Sings your side along and fills the field with people who are not there.',
-    hands: { damage: 22, cooldown: 0.24, mag: 20, reload: 1.4, spread: 0.014, fov: 80, scopeFov: 40 },
+    blurb: 'A circus performer with an AI voice. Flips and rolls out of trouble, and fills the field with people who are not there.',
+    hands: { damage: 22, cooldown: 0.24, mag: 20, reload: 1.4, spread: 0.014, fov: 80, scopeFov: 40, third: true },
     abilities: {
-      move: { name: 'Sidestep', kind: 'phase', cooldown: 6, reach: 8, speed: 45, arc: 0, tip: 'Blink the way you are moving' },
+      move: { name: 'Stunt roll', kind: 'phase', cooldown: 3, reach: 9, speed: 18, arc: 0, tip: 'Roll the way you are moving. Hard to hit mid-roll' },
       power: { name: 'War song', kind: 'song', cooldown: 14, radius: 12, time: 6, tip: 'Your side nearby moves much faster' },
       alt: { name: 'False voice', kind: 'lure', cooldown: 10, reach: 28, radius: 9, time: 3, tip: 'Throw a voice: machines near it walk over to look' },
       ult: { name: 'Troupe', kind: 'decoys', radius: 12, time: 12, tip: 'Six phantom soldiers march out. They look real and do no harm' },

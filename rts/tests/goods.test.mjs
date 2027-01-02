@@ -101,3 +101,20 @@ test('high ground can be walked up, and shooting down it is easier than shooting
   assert.equal(sim.inRange(a, foe), true);
   assert.equal(sim.inRange(foe, a), false);
 });
+
+test('the Larper backflips away and rolls', async () => {
+  const sim = await battle();
+  const l = hero(sim, 'larper');
+  only(sim, l);
+  put(sim, l, -25, 30);
+  sim.possess(l.id);
+  run(sim, 0.2, () => sim.drive(l.id, 0, 0, 0));
+  const z = l.z;
+  sim.jump(l.id);
+  assert.equal(sim.tricking(l), 'flip');
+  run(sim, 0.7, () => sim.drive(l.id, 0, 0, 0));
+  assert.ok(l.z < z - 2, `went from ${z} to ${l.z}`);
+  run(sim, 0.5, () => sim.drive(l.id, 0, 0, 0));
+  assert.equal(sim.use(l.id, 'move', { x: l.x + 20, z: l.z }), true);
+  assert.equal(sim.tricking(l), 'roll');
+});

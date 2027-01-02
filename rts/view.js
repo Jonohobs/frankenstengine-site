@@ -887,8 +887,10 @@ export class View {
         v.fill.scale.x = Math.max(0.001, Math.min(1, hp));
         v.bar.quaternion.copy(this.camera.quaternion);
       }
+      v.model.position.z = 0;
       if (v.hurt > 0) { v.hurt -= dt; v.model.position.x = Math.sin(now * 90) * 0.04; } else v.model.position.x = 0;
       v.model.position.y = v.look.lift ?? 0;
+      if (!u.def.building) this.tumble(v, u);
     }
     this.fading = this.fading.filter((v) => {
       v.t += dt;
@@ -924,6 +926,21 @@ export class View {
       fill.scale.setScalar(Math.max(0.001, p.owner === p.claim ? 0 : p.progress / CAPTURE_TIME));
       dish.rotation.y += dt * (p.owner ? 1 : 0.2);
     }
+  }
+
+  /** A backflip or a forward roll: a full turn about the middle of the body. */
+  tumble(v, u) {
+    const kind = this.sim.tricking(u);
+    v.model.rotation.order = 'YXZ';
+    v.model.rotation.x = 0;
+    if (v.gun) v.gun.visible = !kind;
+    if (!kind) return;
+    const a = ((this.sim.time - u.trick.at) / u.trick.time) * Math.PI * 2 * (kind === 'flip' ? -1 : 1);
+    const mid = u.def.height * (kind === 'flip' ? 0.5 : 0.35);
+    v.model.rotation.x = a;
+    v.model.position.x -= Math.sin(a) * Math.sin(v.yaw) * mid;
+    v.model.position.z = -Math.sin(a) * Math.cos(v.yaw) * mid;
+    v.model.position.y += mid * (1 - Math.cos(a)) * (kind === 'flip' ? 1 : 0.5);
   }
 
   /** Keep the crisp part of the shadows where the player is looking. */
