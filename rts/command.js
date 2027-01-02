@@ -20,6 +20,7 @@ export class Command {
     addEventListener('pointerup', (e) => this.up(e));
     addEventListener('pointercancel', (e) => { this.touches.delete(e.pointerId); this.drag = null; this.marquee.hidden = true; });
     document.addEventListener('mouseleave', () => { this.mouse = null; });
+    addEventListener('mousedown', (e) => { if (e.button === 1) e.preventDefault(); }); // no autoscroll
     c.addEventListener('wheel', (e) => { if (this.live) this.zoomBy(Math.exp(e.deltaY * 0.001)); }, { passive: true });
     addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('keydown', (e) => this.key(e));
@@ -207,6 +208,7 @@ export class Command {
       else if (e.button === 2) this.unplan();
       return;
     }
+    if (e.button === 1) { e.preventDefault(); this.game.dropIn({ x: e.clientX, y: e.clientY }); return; }
     if (e.button === 0) this.drag = { x: e.clientX, y: e.clientY, add: e.shiftKey, box: false };
     if (e.button === 2) {
       const now = performance.now();
@@ -339,7 +341,7 @@ export class Command {
     else if (e.code === 'KeyF') {
       e.stopImmediatePropagation(); // or the same press would step straight back out
       this.keys.clear();
-      game.dropIn();
+      game.dropIn(this.mouse);
     }
     else if (e.code === 'KeyR') game.train('saboteur');
     else if (e.code === 'KeyT') game.train('breaker');

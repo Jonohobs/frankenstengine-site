@@ -6,7 +6,7 @@ import { Command } from './command.js';
 import { Soldier } from './soldier.js';
 import { Hud, Tips } from './hud.js';
 import { Sound } from './audio.js';
-import { RULES, START, STEP, HEROES, UNITS, ALLY_PAY, SKIRMISH } from './data.js';
+import { RULES, START, HACK, STEP, HEROES, UNITS, ALLY_PAY, SKIRMISH } from './data.js';
 import { MISSIONS } from './missions/index.js';
 import { addMissionModels } from './missions/models.js';
 
@@ -34,6 +34,7 @@ class Game {
       if (e.repeat || e.ctrlKey || e.metaKey) return;
       if (e.code === 'KeyP' && (this.playing || this.paused)) this.paused ? this.resume() : this.pause();
       if (e.code === 'KeyM') this.mute();
+      if (e.code === 'KeyJ' && this.playing && !this.soldier.unit) this.hud.orders();
     });
     $('start').addEventListener('click', () => this.begin('commander'));
     $('resume').addEventListener('click', () => this.resume());
@@ -75,7 +76,10 @@ class Game {
     this.sim = new Sim({
       nav, seed: Math.floor(Math.random() * 1e9), level, ai: mission ? [] : helped ? ['A', 'B'] : ['B'], pay: { A: helped ? ALLY_PAY : 1 },
     });
-    if (!mission) this.sim.setRule('A', RULES[1]);
+    if (!mission) {
+      this.sim.setRule('A', RULES[1]);
+      for (const [type, habit] of Object.entries(this.hud.habits)) if (this.sim.kinds('A').includes(type)) this.sim.setHabit('A', type, habit);
+    }
     this.view.bind(this.sim);
     this.hud.reset(this.sim);
     this.command.look(START.rally.x - 7, START.rally.z + 6);
@@ -152,8 +156,18 @@ class Game {
       needs: `Build a ${def.needs && name(def.needs)} first`,
       building: `Build a ${name(Object.keys(UNITS).find((k) => UNITS[k].building && UNITS[k].trains?.includes(type)) ?? 'hq')} first`,
       workers: 'You need a worker to build that',
+      intel: 'Break all four of their codes first',
+      none: 'They have no shields to trip',
       blocked: 'No room there. Buildings need clear ground all round',
     }[why] ?? "You can't do that now");
+  }
+
+  /** Use everything the listening post found to knock their shields out. */
+  trip() {
+    if (!this.playing) return;
+    const no = this.sim.trip('A');
+    if (no === 'scrap') this.say(`Tripping their shields costs ${HACK.tripCost} scrap`);
+    else if (no) this.refuse(no);
   }
 
   /** Hold position, or take down the selected building. */
@@ -165,11 +179,13 @@ class Game {
 
   // ---- in and out of a soldier ----
 
-  dropIn() {
+  dropIn(pointed) {
     const { sim, view } = this;
     if (!this.playing || this.soldier.unit) return;
-    const squad = [...view.selected].map((id) => sim.units.get(id)).filter((u) => u?.def.hands && !sim.pilots.has(u.id));
-    if (!squad.length) { this.say('Select a soldier first'); return; }
+    // Whoever is under the cursor, or else the best of the selection.
+    const under = pointed ? view.unitAt(pointed.x, pointed.y, (u) => u.team === 'A' && u.def.hands) : null;
+    const squad = (under ? [under] : [...view.selected].map((id) => sim.units.get(id))).filter((u) => u?.def.hands && !sim.pilots.has(u.id));
+    if (!squad.length) { this.say(this.touch ? 'Select a soldier first' : 'Point at a soldier, or select one'); return; }
     const foes = [...sim.units.values()].filter((u) => u.team === 'B');
     const near = (u) => Math.min(...foes.map((f) => Math.hypot(f.x - u.x, f.z - u.z)));
     const u = squad.length === 1 ? squad[0] : squad.sort((a, b) => !!b.def.hero - !!a.def.hero || near(a) - near(b))[0]; // heroes first, then whoever's closest to the fight
@@ -177,12 +193,15 @@ class Game {
     this.tips.did('drop');
   }
 
-  join(u) {
+  join(u, swap = false) {
     if (!u || !this.sim.possess(u.id)) return;
+    const { yaw } = this.soldier;
+    if (swap) { this.sim.release(this.soldier.id); if (this.soldier.gun) this.soldier.gun.visible = false; }
     this.from = this.pose;
     this.blend = 0;
-    this.soldier.enter(u.id);
-    if (this.mission) this.soldier.rally(); // a mission squad starts at your heels
+    this.soldier.enter(u.id, swap ? yaw : undefined);
+    if (this.mission) this.soldier.rally(); // a mission squad is always at your heels
+    this.say(`You are ${u.def.hero ? u.def.name : `a ${u.def.name}`}`);
     this.sound.play('dash', { volume: 0.7 });
   }
 
@@ -200,6 +219,7 @@ class Game {
     this.soldier.exit();
     this.command.look(u?.x ?? this.from.x, u?.z ?? this.from.z);
     if (fell && this.role === 'commander') this.say('They fell. Pick someone else');
+    else if (fell && this.sim.army('A').some((v) => v.type === this.hero)) this.say('They fell. Back to your hero');
     else if (fell) this.say(this.mission ? 'You fell. The Saboteurs are dragging you clear' : 'You fell. Back in a moment');
     else this.sound.play('dash', { volume: 0.5, rate: 0.8 });
   }
@@ -282,8 +302,10 @@ class Game {
       sound.play(e.unit === 'stalker' || e.unit === 'luddite' ? 'hit' : 'shoot', { at: mine ? null : at, volume: mine ? 0.55 : 0.3, rate: heavy ? 0.6 : e.team === 'A' ? 1 : 1.25 });
     } else if (e.type === 'blast') sound.play('impact', { at: e.at, volume: 0.6 });
     else if (e.type === 'swing') sound.play('dash', { at: mine ? null : at, volume: 0.35, rate: 1.4 });
+    else if (e.type === 'warn') sound.play('boss', { at: mine ? null : e.at, volume: 0.8, rate: 1.6 });
+    else if (e.type === 'fizzle') { if (mine) this.say('Your ultimate was interrupted'); }
     else if (e.type === 'ability') {
-      const name = { jam: 'boss', web: 'dash', thread: 'dash', heal: 'level_up', redact: 'downed' }[e.kind] ?? 'dash';
+      const name = { mend: 'level_up', rally: 'level_up', blast: 'impact', yank: 'dash', jam: 'boss', web: 'dash', thread: 'dash', heal: 'level_up', redact: 'downed' }[e.kind] ?? 'dash';
       sound.play(name, { at: mine ? null : at, volume: 0.7, rate: e.kind === 'thread' ? 1.5 : 1 });
     } else if (e.type === 'returned' && e.team === 'A' && this.role === 'commander') this.say(`${UNITS[e.unit].name} is back at base`);
     else if (e.type === 'hurt') {
@@ -310,6 +332,16 @@ class Game {
       sound.play('big_kill', { volume: 0.9, rate: 0.6 });
       sound.play('level_up', { volume: 0.7 });
     }
+    else if (e.type === 'intel' && e.team === 'A') {
+      this.say(INTERCEPTS[e.stage - 1]);
+      sound.play('level_up', { volume: 0.5, rate: 1.3 });
+    } else if (e.type === 'tripped') {
+      this.say(e.team === 'A' ? `Their shields are down for ${HACK.tripTime} seconds. Go!` : 'The Censorate tripped your shields');
+      sound.play('boss', { volume: 0.7 });
+    } else if (e.type === 'layer') {
+      this.say(e.team === 'A' ? 'One of your shields is down' : 'A shield layer is down');
+      sound.play('downed', { volume: 0.6, rate: 1.3 });
+    } else if (e.type === 'shielded') { if (e.by === inside && inside) sound.play('ui', { volume: 0.3, rate: 0.7 }); }
     else if (e.type === 'haul') sound.play('dash', { at, volume: 0.6, rate: 1.5 });
     else if (e.type === 'retreat' && e.team === 'A') {
       if (!this.explained) this.say(`${UNITS[sim.units.get(e.id)?.type]?.name ?? 'Someone'} is hurt and heading for the aid post`);
@@ -319,7 +351,10 @@ class Game {
       sound.play('level_up', { at: this.role === 'hero' ? at : null, volume: 0.5 });
     } else if (e.type === 'empty') this.say('A scrap heap has run out');
     else if (e.type === 'scrapped') sound.play('impact', { at: e, volume: 0.6 });
-    else if (e.type === 'delivered' && e.team === 'A') sound.play('coin', { at, volume: 0.12, gap: 0.5 });
+    else if (e.type === 'delivered' && e.team === 'A') {
+      sound.play('coin', { at, volume: mine ? 0.5 : 0.12, gap: 0.5 });
+      if (mine) this.say('Scrap delivered');
+    }
     else if (e.type === 'over') this.finish(e.winner);
   }
 
@@ -350,6 +385,13 @@ class Game {
     }, 3500);
   }
 }
+
+const INTERCEPTS = [
+  'Intercepted: now you can read how many shields they have',
+  'Intercepted: their shield projectors are marked',
+  'Intercepted: you can see what powers each shield',
+  'Intercepted: you know the rule their shields follow. You can trip them',
+];
 
 const game = new Game();
 globalThis.rts = game; // handy in the console, and used by the browser test

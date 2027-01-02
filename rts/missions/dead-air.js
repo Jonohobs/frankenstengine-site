@@ -30,9 +30,9 @@ const obstacles = [
 ];
 
 const MASTS = [
-  { x: -35, z: -4, name: 'First mast', from: { x: -34, z: -38 }, waves: [[['stalker', 4]], []] },
+  { x: -35, z: -4, name: 'First mast', from: { x: -34, z: -38 }, waves: [[['stalker', 5]], [['sentry', 2]]] },
   { x: 1, z: 33, name: 'Second mast', from: { x: 2, z: -42 }, waves: [[['stalker', 5]], [['sentry', 4]]] },
-  { x: 36, z: 15, name: 'Third mast', from: { x: 42, z: -40 }, waves: [[['stalker', 5], ['sentry', 2]], [['stalker', 4], ['sentry', 2]]] },
+  { x: 36, z: 15, name: 'Third mast', from: { x: 42, z: -40 }, waves: [[['stalker', 6], ['sentry', 3]], [['stalker', 5], ['sentry', 3]]] },
 ];
 
 class DeadAir extends Mission {
@@ -43,14 +43,14 @@ class DeadAir extends Mission {
     sim.spawn(HERO, 'A', -38, 42);
     this.squad('saboteur', 'A', -38, 42, 6, 3);
 
-    this.squad('sentry', 'B', -33, 19, 3);
-    this.squad('sentry', 'B', -33, 2, 3, 3.5);
-    this.squad('sentry', 'B', -2, -4, 3, 3);
-    this.squad('stalker', 'B', 3, 20, 2);
+    this.squad('sentry', 'B', -33, 19, 4);
+    this.squad('sentry', 'B', -33, 2, 4, 3.5);
+    this.squad('sentry', 'B', -2, -4, 4, 3);
+    this.squad('stalker', 'B', 3, 20, 3);
     this.squad('sentry', 'B', 1, 27, 5, 4);
-    this.squad('stalker', 'B', 26, -28, 3);
+    this.squad('stalker', 'B', 26, -28, 4);
     this.squad('warden', 'B', 34, -10);
-    this.squad('sentry', 'B', 35, 8, 4, 4);
+    this.squad('sentry', 'B', 35, 8, 6, 4);
 
     this.say(
       ['The Broadcast!', 'Good evening. Everything is fine. Please do not think about it.'],

@@ -28,12 +28,13 @@ export class Soldier {
     addEventListener('mousedown', (e) => {
       if (!this.live || this.game.touch) return;
       if (!document.pointerLockElement) this.grab();
+      if (e.button === 1) { e.preventDefault(); this.swap(); }
       if (e.button === 0) this.trigger = true;
-      if (e.button === 2) this.scoped = true;
+      if (e.button === 2) this.secondary(true);
     });
     addEventListener('mouseup', (e) => {
       if (e.button === 0) this.trigger = false;
-      if (e.button === 2) this.scoped = false;
+      if (e.button === 2) this.secondary(false);
     });
     addEventListener('blur', () => this.letGo());
     document.addEventListener('pointerlockchange', () => {
@@ -43,7 +44,12 @@ export class Soldier {
     });
     document.getElementById('leave').addEventListener('click', () => this.game.leave());
 
-    for (const slot of ['move', 'power']) document.getElementById(`skill-${slot}`).addEventListener('click', (e) => { e.currentTarget.blur(); this.ability(slot); });
+    for (const slot of ['alt', 'move', 'power', 'ult']) {
+      document.getElementById(`skill-${slot}`).addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        if (this.unit?.def.abilities?.[slot]?.kind === 'guard') this.secondary(!this.unit.guarding); else this.ability(slot);
+      });
+    }
 
     // Touch: left half of the screen walks, right half aims.
     const c = game.canvas;
@@ -69,19 +75,27 @@ export class Soldier {
   get unit() { return this.game.sim?.piloted(this.id); }
   get live() { return this.game.playing && !!this.unit; }
 
-  letGo() { this.keys.clear(); this.trigger = false; this.scoped = false; this.sticks = {}; }
+  letGo() { this.keys.clear(); this.trigger = false; this.secondary(false); this.sticks = {}; }
+
+  /** Right mouse: a hero's second move, or the scope. */
+  secondary(down) {
+    const alt = this.unit?.def.abilities?.alt;
+    this.scoped = down && !alt;
+    if (alt?.kind === 'guard') this.game.sim.block(this.id, down);
+    else if (alt && down) this.ability('alt');
+  }
 
   turn(yaw, pitch) {
     this.yaw += yaw;
     this.pitch = Math.max(-1.3, Math.min(1.3, this.pitch + pitch));
   }
 
-  enter(id) {
+  enter(id, yaw) {
     this.id = id;
     const u = this.unit;
     this.letGo();
     this.cursor = null;
-    this.yaw = u.yaw; this.pitch = -0.04; this.zoom = 0; this.kick = 0;
+    this.yaw = yaw ?? u.yaw; if (yaw === undefined) this.pitch = -0.04; this.zoom = 0; this.kick = 0;
     this.followers = false;
     if (this.kind !== u.type) this.third = !!u.def.hands.third;
     this.kind = u.type;
@@ -118,7 +132,16 @@ export class Soldier {
     if (!this.guns[u.type]) {
       const g = new T.Group();
       const heavy = u.type === 'breaker';
-      if (u.def.hands.reach) { // a machine-breaker's blade
+      if (u.def.worker) { // workers carry a hammer, not a weapon
+        const wood = new T.Mesh(new T.BoxGeometry(0.045, 0.045, 0.55), toon(0x8a5a34));
+        const head = new T.Mesh(new T.BoxGeometry(0.2, 0.11, 0.11), toon(0x94a3b8));
+        wood.position.z = -0.2; head.position.z = -0.48;
+        const hammer = new T.Group();
+        hammer.add(wood, head);
+        hammer.position.set(0.3, -0.27, -0.42);
+        hammer.rotation.set(0.7, 0.2, 0);
+        g.add(hammer);
+      } else if (u.def.hands.reach) { // a machine-breaker's blade
         const steel = new T.Mesh(new T.BoxGeometry(0.035, 0.09, 0.85), toon(0xcbd5e1));
         const edge = new T.Mesh(new T.BoxGeometry(0.02, 0.02, 0.85), toon(0xf97316, { emissive: 0xf97316 }));
         const grip = new T.Mesh(new T.BoxGeometry(0.05, 0.05, 0.22), toon(0x2b2740));
@@ -159,8 +182,10 @@ export class Soldier {
     else if (e.code === 'Space') sim.jump(u.id);
     else if (e.code.startsWith('Shift')) this.ability('move');
     else if (e.code === 'KeyE') this.ability('power');
-    else if (e.code === 'KeyQ') this.rally();
+    else if (e.code === 'KeyQ') this.ability('ult');
+    else if (e.code === 'KeyG') this.rally();
     else if (e.code === 'KeyC') this.point();
+    else if (e.code === 'KeyT') this.swap();
   }
 
   ability(slot) {
@@ -168,7 +193,8 @@ export class Soldier {
     if (!a) return;
     const h = u.heading;
     // Dashes go the way you're walking; everything else goes where you're aiming.
-    const at = a.kind === 'phase' && h ? { x: u.x + h.x * 20, z: u.z + h.z * 20 } : this.aimed(a.reach ?? 1);
+    const ally = a.kind === 'mend' && this.gaze(); // healing goes to whoever you're looking at
+    const at = ally || (a.kind === 'phase' && h ? { x: u.x + h.x * 20, z: u.z + h.z * 20 } : this.aimed(a.reach ?? 1));
     if (!sim.use(u.id, slot, at)) sound.play('ui', { volume: 0.4, rate: 0.6 });
   }
 
@@ -177,6 +203,29 @@ export class Soldier {
     const u = this.unit, d = this.dir();
     const { at } = this.game.sim.trace(u.team, this.eye(), d, reach);
     return { x: at.x, z: at.z };
+  }
+
+  /** The comrade you're looking at, if you could step into them. */
+  gaze() {
+    const u = this.unit, d = this.dir(), { sim } = this.game;
+    let best = null, closest = Infinity;
+    for (const v of sim.units.values()) {
+      if (v === u || v.team !== u.team || !v.def.hands || sim.pilots.has(v.id)) continue;
+      const x = v.x - u.x, z = v.z - u.z, far = Math.hypot(x, z);
+      if (far < 0.5 || far > 110 || x * d.x + z * d.z <= 0) continue;
+      const side = Math.abs(Math.atan2(x * d.z - z * d.x, x * d.x + z * d.z));
+      const rise = Math.abs(Math.atan2(v.y + v.def.height * 0.55 - u.y - u.def.eye, far) - this.pitch);
+      // Forgiving: about a body either side, and never less than a couple of degrees.
+      const off = Math.max(side / Math.max(0.045, Math.atan((v.def.radius * 1.5) / far)), rise / Math.max(0.07, Math.atan((v.def.height * 0.8) / far)));
+      if (off < 1 && off < closest && sim.clear(u, v)) { closest = off; best = v; }
+    }
+    return best;
+  }
+
+  /** Step straight into whoever you're looking at. */
+  swap() {
+    const v = this.gaze();
+    if (v) this.game.join(v, true); else this.game.say('Look at one of your own to become them');
   }
 
   nearby() {

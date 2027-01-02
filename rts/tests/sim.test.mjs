@@ -331,3 +331,74 @@ test('jumping comes back down', async () => {
   run(sim, 1.5, () => { top = Math.max(top, u.y); });
   assert.ok(top > 1.2 && top < 2.2 && u.y === 0, `${top}`);
 });
+
+test('shields take the hits until they are gone, and need power', async () => {
+  const sim = await battle();
+  sim.teams.A.scrap = 1e4;
+  const shop = ready(sim, 'workshop'), plant = ready(sim, 'reactor');
+  const p = sim.spawn('projector', 'A', shop.x, shop.z + 9);
+  run(sim, 30);
+  assert.ok(p.up);
+  const foe = sim.army('B')[0], hp = shop.hp;
+  sim.damage(shop, 100, foe);
+  assert.equal(shop.hp, hp);
+  sim.damage(plant, 1e4);
+  run(sim, 0.2);
+  assert.equal(p.up, false);
+  sim.damage(shop, 100, foe);
+  assert.equal(shop.hp, hp - 100);
+});
+
+test('a listening post learns the shields in stages, then can trip them', async () => {
+  const sim = await battle();
+  ready(sim, 'uplink');
+  ready(sim, 'projector', 'B');
+  assert.equal(sim.trip('A'), 'intel');
+  run(sim, 150);
+  assert.ok(sim.knows('A', 'rule'));
+  sim.teams.A.scrap = 500;
+  assert.equal(sim.trip('A'), null);
+  assert.equal(sim.teams.A.intel.stage, 0);
+});
+
+test('habits: idle soldiers hunt when told to, and holding overrides it', async () => {
+  const sim = await battle();
+  const u = sim.spawn('saboteur', 'A', -25, 0), held = sim.spawn('saboteur', 'A', -25, 3);
+  sim.setHabit('A', 'saboteur', { idle: 'hunt' });
+  sim.orderStop([held.id]);
+  run(sim, 2);
+  assert.ok(u.order.auto);
+  assert.equal(held.order.type, 'idle');
+});
+
+test('an ultimate needs charge, winds up, and a stun spoils it', async () => {
+  const sim = await battle();
+  const hero = sim.spawn('luddite', 'A', -20, 0), foe = sim.spawn('sentry', 'B', -17, 0);
+  sim.possess(hero.id);
+  assert.equal(sim.use(hero.id, 'ult', hero), false);
+  hero.charge = 1;
+  const hp = foe.hp;
+  assert.ok(sim.use(hero.id, 'ult', hero));
+  assert.equal(foe.hp, hp);
+  run(sim, 1.2);
+  assert.ok(foe.hp < hp);
+  assert.ok(hero.charge < 0.1);
+  hero.charge = 1;
+  sim.use(hero.id, 'ult', hero);
+  sim.stun(hero, 1, foe);
+  assert.equal(hero.casting, null);
+});
+
+test('a raised guard cuts damage from in front only', async () => {
+  const sim = await battle();
+  const hero = sim.spawn('luddite', 'A', -20, 0), front = sim.spawn('sentry', 'B', -20, 6), back = sim.spawn('sentry', 'B', -20, -6);
+  sim.possess(hero.id);
+  hero.yaw = 0;
+  sim.block(hero.id, true);
+  let hp = hero.hp;
+  sim.damage(hero, 40, front);
+  assert.equal(hero.hp, hp - 10);
+  hp = hero.hp;
+  sim.damage(hero, 40, back);
+  assert.equal(hero.hp, hp - 40);
+});

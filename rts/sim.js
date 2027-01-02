@@ -7,7 +7,7 @@
 // so a networked game only has to carry these calls.
 import {
   UNITS, TEAMS, SKIRMISH, MAX_SUPPLY, POINT_INCOME, CAPTURE_TIME, CAPTURE_RADIUS, HALF, STEP,
-  HEROES, heroReturn, HEAP_RADIUS, START, RULES, AID, HAUL, REFUND, GAP,
+  HEROES, heroReturn, HEAP_RADIUS, START, HABIT, LULL, AID, HAUL, SHIELD, DOCTRINES, HACK, WEAR, ULT, REFUND, GAP,
 } from './data.js';
 
 export const other = (team) => (team === 'A' ? 'B' : 'A');
@@ -96,16 +96,18 @@ export class Sim {
     this.points = level.points.map((p, id) => ({ ...p, id, owner: null, claim: null, progress: 0 }));
     this.teams = {};
     for (const [key, t] of Object.entries(TEAMS)) {
-      this.teams[key] = { scrap: t.startScrap, income: 0, earned: [], rally: null, hq: null, lost: 0, killed: 0, rule: RULES[0], aid: null };
+      this.teams[key] = { scrap: t.startScrap, income: 0, earned: [], rally: null, hq: null, lost: 0, killed: 0, habits: {}, aid: null,
+        doctrine: 'stack', intel: { stage: 0, progress: 0, rate: 0 } };
     }
     this.heaps = (level.heaps ?? []).map((h, id) => ({ id, x: h.x, z: h.z, left: h.scrap, full: h.scrap, wall: nav.block(h.x, h.z, HEAP_RADIUS * 0.85) }));
     for (const b of level.buildings) {
       const u = this.spawn(b.type, b.team, b.x, b.z);
       if (b.type === 'hq') this.teams[b.team].hq = u;
     }
-    this.ais = ai.map((team) => new Commander(this, team));
     if (level.mission) this.mission = level.mission(this); // brings its own units and its own ending
     else this.muster();
+    for (const team of ai) this.newDoctrine(team);
+    this.ais = ai.map((team) => new Commander(this, team));
   }
 
   /** Starting armies for the standard battle. */
@@ -143,7 +145,7 @@ export class Sim {
     const u = {
       id: this.nextId++, type, def, team, x, z, hp: def.hp, yaw: team === 'A' ? 2.3 : -0.8, vx: 0, vz: 0,
       order: { type: 'idle' }, guard: { x, z }, target: null, cooldown: this.random() * 0.4,
-      y: 0, vy: 0, leap: null, stunUntil: 0, rootUntil: 0, ready: { move: 0, power: 0 },
+      y: 0, vy: 0, leap: null, stunUntil: 0, rootUntil: 0, ready: { move: 0, power: 0, alt: 0 }, charge: 0, casting: null, boostUntil: 0, guarding: false,
       carry: 0, load: 0, heap: null, dest: null, stuck: 0, jam: 0, asideUntil: 0, hurtAt: -99, hurtBy: null, firedAt: -99, agent: null,
     };
     if (def.building) {
@@ -318,7 +320,7 @@ export class Sim {
   }
 
   orderStop(ids) {
-    for (const u of this.movable(ids)) { u.order = { type: 'idle' }; u.guard = { x: u.x, z: u.z }; u.target = null; this.halt(u); this.defy(u); }
+    for (const u of this.movable(ids)) { u.order = { type: 'idle', hold: true }; u.guard = { x: u.x, z: u.z }; u.target = null; this.halt(u); this.defy(u); }
   }
 
   // ---- pulling the hurt out ----
@@ -326,18 +328,71 @@ export class Sim {
   /** Set a team's standing rule: leave the fight below this share of health (0 for never), and where to go. */
   setRule(team, below, aid) {
     const t = this.teams[team];
-    if (below !== undefined) t.rule = below;
+    if (below !== undefined) for (const type of this.kinds(team)) this.setHabit(team, type, { hurt: below });
     const p = aid && this.nav.closest(clamp(aid.x), clamp(aid.z));
     if (p) t.aid = p;
-    for (const u of this.units.values()) if (u.team === team && u.order.type === 'retreat') { u.dest = null; if (!t.rule) this.rejoin(u); }
+    for (const u of this.units.values()) if (u.team === team && u.order.type === 'retreat') { u.dest = null; if (!this.habit(u).hurt) this.rejoin(u); }
+  }
+
+  /** Every kind of unit a side can field. */
+  kinds(team) { return [...HEROES[team], ...TEAMS[team].trains]; }
+
+  /** What a unit does by default: { idle, first, hurt, powers }. */
+  habit(u) { return this.teams[u.team].habits[u.type] ?? HABIT; }
+
+  /** Change some of a kind's default behaviour. Anyone acting on the old one thinks again. */
+  setHabit(team, type, change) {
+    const t = this.teams[team];
+    t.habits[type] = { ...HABIT, ...(UNITS[type].worker ? { idle: 'dig' } : {}), ...t.habits[type], ...change };
+    for (const u of this.units.values()) {
+      if (u.team === team && u.type === type && u.order.auto) { u.order = { type: 'idle' }; u.guard = { x: u.x, z: u.z }; u.freeAt = 0; this.halt(u); }
+    }
+  }
+
+  /** With nothing else to do, act on habit. Orders given here are marked auto, so they can be rethought. */
+  act(u) {
+    const { idle } = this.habit(u), team = u.team, home = this.teams[team];
+    const go = (p, spread = 3) => {
+      const a = u.id * 2.4, d = (u.id % 4) * spread * 0.33;
+      const to = this.nav.closest(clamp(p.x + Math.cos(a) * d), clamp(p.z + Math.sin(a) * d));
+      if (!to || dist(u, to) < 2.5) return;
+      u.order = { type: 'amove', ...to, auto: true };
+      u.guard = to;
+      u.stuck = 0;
+    };
+    if (u.def.worker) {
+      if (idle === 'guard') return;
+      const job = idle === 'mend' && this.nearest(this.buildings(team).filter((b) => b.built < 1 || b.hp < b.def.hp), u);
+      if (job) { u.order = { type: 'build', id: job.id, auto: true }; u.dest = null; } else this.toWork(u);
+    } else if (idle === 'hunt') {
+      const foes = [...this.units.values()].filter((e) => e.team !== team);
+      const foe = this.nearest(foes.filter((e) => !e.def.building), u) ?? this.nearest(foes, u);
+      if (foe) go(foe, 1);
+    } else if (idle === 'take') {
+      // Spread over the open points; with none open, stand guard on the nearest.
+      const load = (p) => dist(p, u) + 14 * this.army(team).filter((v) => v !== u && v.order.auto && dist(v.order, p) < CAPTURE_RADIUS + 1).length;
+      const open = this.points.filter((p) => p.owner !== team);
+      const p = (open.length ? open : this.points).reduce((a, b) => (load(b) < load(a) ? b : a));
+      go(p);
+    } else if (idle === 'defend') {
+      const struck = this.nearest([...this.units.values()].filter((v) => v.team === team && (v.def.building || v.def.worker) && this.time - v.hurtAt < 4), u);
+      if (struck) go(this.units.get(struck.hurtBy) ?? struck); else if (dist(u, home.rally) > 8) go(home.rally);
+    } else if (idle === 'escort') {
+      const led = [...this.units.values()].filter((v) => v.team === team && v !== u && (this.pilots.has(v.id) || v.def.hero));
+      const driven = led.filter((v) => this.pilots.has(v.id));
+      const lead = this.nearest(driven.length ? driven : led.filter((v) => this.habit(v).idle !== 'escort'), u);
+      if (!lead) return;
+      const a = u.id * 2.4, d = 2.5 + (u.id % 3);
+      u.order = { type: 'follow', id: lead.id, dx: Math.cos(a) * d, dz: Math.sin(a) * d, auto: true };
+    }
   }
 
   /** A direct order to someone already hurt beats the rule, until they've mended. */
-  defy(u) { u.defiant = u.hp < u.def.hp * this.teams[u.team].rule; }
+  defy(u) { u.defiant = u.hp < u.def.hp * this.habit(u).hurt; }
 
   /** Follow the rule. Returns true while a unit is out of the fight because of it. */
   tend(u) {
-    const { rule, aid } = this.teams[u.team], o = u.order;
+    const { aid } = this.teams[u.team], rule = this.habit(u).hurt, o = u.order;
     if (o.type !== 'retreat') {
       if (u.hp >= u.def.hp * AID.back) u.defiant = false;
       if (!rule || u.defiant || u.hp >= u.def.hp * rule) return false;
@@ -365,7 +420,7 @@ export class Sim {
     if (u.def.radius > HAUL.heaviest || u.type === 'spinner' || this.time < u.rootUntil || (this.tick + u.id) % 6) return false;
     const { aid } = this.teams[u.team], d = dist(u, aid);
     if (d < AID.radius + 4) return false;
-    const by = [...this.units.values()].find((s) => s.type === 'spinner' && s.team === u.team && dist(s, u) < HAUL.reach
+    const by = [...this.units.values()].find((s) => s.type === 'spinner' && s.team === u.team && this.habit(s).powers && dist(s, u) < HAUL.reach
       && this.time >= (s.threadAt ?? 0) && this.time >= s.stunUntil);
     if (!by) return false;
     const circle = this.fields.find((f) => f.team === u.team && dist(f, u) < HAUL.pull); // a healing circle beats the walk home
@@ -401,6 +456,7 @@ export class Sim {
   release(id) {
     const u = this.units.get(id);
     if (!this.pilots.delete(id) || !u) return;
+    u.guarding = false;
     u.agent.updateFlags = 7;
     u.agent.maxSpeed = u.def.speed;
     u.guard = { x: u.x, z: u.z };
@@ -417,11 +473,17 @@ export class Sim {
     if (!u) return;
     u.yaw = yaw;
     const held = this.time < u.stunUntil || this.time < u.rootUntil;
-    const speed = held ? 0 : u.def.speed * (sprint && !u.def.hero ? 1.55 : 1.15);
+    const speed = held ? 0 : u.def.speed * (u.guarding ? 0.55 : sprint && !u.def.hero ? 1.55 : 1.15);
     u.dest = null;
     u.heading = Math.hypot(dx, dz) > 0.1 ? { x: dx, z: dz } : null;
     u.agent.maxSpeed = u.def.speed * 1.6;
     u.agent.requestMoveVelocity({ x: dx * speed, y: 0, z: dz * speed });
+  }
+
+  /** Hold a guard up, or drop it. */
+  block(id, on) {
+    const u = this.piloted(id);
+    if (u) u.guarding = on && u.def.abilities?.alt?.kind === 'guard';
   }
 
   jump(id) {
@@ -453,7 +515,7 @@ export class Sim {
   /** Pull the trigger. A shot goes exactly where the ray points; returns whoever it hit. */
   shoot(id, origin, dir) {
     const u = this.piloted(id), p = this.pilots.get(id);
-    if (!u || u.cooldown > 0 || p.reload > 0 || this.time < u.stunUntil) return null;
+    if (!u || u.cooldown > 0 || p.reload > 0 || this.time < u.stunUntil || u.guarding) return null;
     const hands = u.def.hands;
     if (hands.reach) return this.swing(u, dir);
     if (p.ammo <= 0) { this.reload(id); return null; }
@@ -489,15 +551,22 @@ export class Sim {
 
   // ---- hero abilities ----
 
-  /** Use an ability ('move' or 'power') towards a point on the ground. Returns whether it went off. */
+  /** Use an ability ('move', 'power', 'alt' or 'ult') towards a point on the ground. Returns whether it went off. */
   use(id, slot, point) {
     const u = this.units.get(id), a = u?.def.abilities?.[slot];
-    if (!a || this.time < u.ready[slot] || this.time < u.stunUntil || u.leap || this.winner) return false;
+    if (!a || a.kind === 'guard' || this.time < (u.ready[slot] ?? 0) || this.time < u.stunUntil || u.leap || u.casting || this.winner) return false;
+    if (slot === 'ult' && u.charge < 1) return false;
     if (slot === 'move' && this.time < u.rootUntil) return false;
     const d = Math.max(0.01, dist(u, point));
     const k = Math.min(1, (a.reach ?? d) / d);
     const at = { x: u.x + (point.x - u.x) * k, z: u.z + (point.z - u.z) * k };
 
+    if (slot === 'ult') { // winds up first, so that the other side can see it coming
+      const around = a.kind === 'jam' || a.kind === 'rally';
+      u.casting = { at: around ? null : at, until: this.time + ULT.windup };
+      this.emit('warn', { id, team: u.team, at: around ? { x: u.x, z: u.z } : at, radius: a.radius, time: ULT.windup });
+      return true;
+    }
     if (slot === 'move') {
       let to = at;
       if (a.kind !== 'thread') { // along the ground: stop at the first rock
@@ -511,24 +580,74 @@ export class Sim {
       const time = dist(u, to) / a.speed;
       u.leap = { from: { x: u.x, y: u.y, z: u.z }, to, t: 0, time, arc: a.arc * Math.min(1, dist(u, to) / 14), ability: a };
       this.halt(u);
-    } else if (a.kind === 'jam') {
-      for (const e of this.near(u, a.radius, other(u.team))) {
-        if (e.type !== 'hq') this.stun(e, e.def.building ? a.time / 2 : a.time, u);
-      }
-    } else if (a.kind === 'redact') {
-      for (const e of this.near(at, a.radius, other(u.team))) if (!e.def.building) { this.stun(e, a.time, u); this.damage(e, a.damage, u); }
-    } else if (a.kind === 'web') {
-      for (const e of this.near(at, a.radius, other(u.team))) {
-        if (!e.def.building) { e.rootUntil = Math.max(e.rootUntil, this.time + a.time); this.halt(e); }
-        this.damage(e, a.damage, u);
-      }
-    } else if (a.kind === 'heal') {
-      at.x = u.x; at.z = u.z;
-      this.fields.push({ x: u.x, z: u.z, team: u.team, radius: a.radius, heal: a.heal, until: this.time + a.time });
-    }
+    } else if (!this.effect(u, a, at)) return false;
     u.ready[slot] = this.time + a.cooldown;
     this.emit('ability', { id, team: u.team, kind: a.kind, slot, from: { x: u.x, z: u.z }, at: u.leap?.to ?? at, radius: a.radius, time: a.time });
     return true;
+  }
+
+  /** What an ability does when it lands. May move `at` to whoever it picked. */
+  effect(u, a, at) {
+    const foes = (r) => this.near(at, r, other(u.team));
+    const closest = (list) => list.sort((x, y) => dist(x, at) - dist(y, at))[0];
+    if (a.kind === 'jam') {
+      for (const e of this.near(u, a.radius, other(u.team))) {
+        if (e.type === 'hq') continue;
+        this.stun(e, e.def.building ? a.time / 2 : a.time, u);
+        if (a.damage) this.damage(e, a.damage, u);
+      }
+    } else if (a.kind === 'redact') {
+      for (const e of foes(a.radius)) if (!e.def.building) { this.stun(e, a.time, u); this.damage(e, a.damage, u); }
+    } else if (a.kind === 'web') {
+      for (const e of foes(a.radius)) {
+        if (!e.def.building) { e.rootUntil = Math.max(e.rootUntil, this.time + a.time); this.halt(e); }
+        this.damage(e, a.damage, u);
+      }
+    } else if (a.kind === 'blast') {
+      this.explode({ x: at.x, y: 0.6, z: at.z }, a.radius, a.damage, u);
+    } else if (a.kind === 'heal') {
+      at.x = u.x; at.z = u.z;
+      this.fields.push({ x: u.x, z: u.z, team: u.team, radius: a.radius, heal: a.heal, until: this.time + a.time });
+    } else if (a.kind === 'rally') {
+      at.x = u.x; at.z = u.z;
+      for (const e of this.near(u, a.radius, u.team)) if (!e.def.building) e.boostUntil = this.time + a.time;
+    } else if (a.kind === 'mend') {
+      const hurt = (list) => list.filter((e) => !e.def.building && e.hp < e.def.hp);
+      const e = closest(hurt(this.near(at, 4, u.team)).filter((e) => e !== u)) ?? hurt([u])[0];
+      if (!e) return false;
+      const healed = Math.min(a.heal, e.def.hp - e.hp);
+      e.hp += healed;
+      this.gain(u, healed / ULT.heal);
+      at.x = e.x; at.z = e.z;
+    } else if (a.kind === 'yank') {
+      const e = closest(foes(3).filter((e) => !e.def.building && !e.leap));
+      if (!e) return false;
+      const d = Math.max(0.01, dist(u, e)), gap = u.def.radius + e.def.radius + 1;
+      const to = this.nav.closest(clamp(u.x + ((e.x - u.x) / d) * gap), clamp(u.z + ((e.z - u.z) / d) * gap));
+      if (!to) return false;
+      at.x = e.x; at.z = e.z;
+      e.leap = { from: { x: e.x, y: e.y, z: e.z }, to, t: 0, time: Math.max(0.25, d / 28), arc: 1.5, ability: {} };
+      this.halt(e);
+    }
+    return true;
+  }
+
+  gain(u, amount) {
+    if (u.def.abilities?.ult && !u.casting) u.charge = Math.min(1, u.charge + amount);
+  }
+
+  /** Charge ultimates, and let off any that have finished winding up. */
+  ultimates(dt) {
+    for (const u of this.units.values()) {
+      if (!u.def.abilities?.ult) continue;
+      this.gain(u, dt / ULT.trickle);
+      if (!u.casting || this.time < u.casting.until) continue;
+      const a = u.def.abilities.ult, at = u.casting.at ?? { x: u.x, z: u.z };
+      this.effect(u, a, at);
+      u.casting = null;
+      u.charge = 0;
+      this.emit('ability', { id: u.id, team: u.team, kind: a.kind, slot: 'ult', from: { x: u.x, z: u.z }, at, radius: a.radius, time: a.time });
+    }
   }
 
   near(p, radius, team) {
@@ -537,25 +656,46 @@ export class Sim {
 
   stun(u, time, by) {
     u.stunUntil = Math.max(u.stunUntil, this.time + time);
+    if (u.casting) { // a stun spoils an ultimate that is winding up
+      u.casting = null;
+      u.charge = ULT.fizzle;
+      this.emit('fizzle', { id: u.id, team: u.team });
+    }
     u.hurtBy = by.id;
     this.halt(u);
   }
 
-  /** When the computer plays a hero, when does it use its abilities? */
+  /** When the computer plays someone, when does it use its abilities? */
   instinct(u, foe) {
-    const { move, power } = u.def.abilities;
-    if (this.time >= u.ready.power) {
+    if (!this.habit(u).powers) return;
+    const { move, power, alt, ult } = u.def.abilities;
+    if (ult && u.charge >= 1 && !u.casting) {
+      if (ult.kind === 'rally') {
+        if (foe && this.near(u, ult.radius, u.team).filter((e) => !e.def.building).length > 3) this.use(u.id, 'ult', u);
+      } else if (ult.kind === 'jam') {
+        if (this.near(u, ult.radius * 0.7, other(u.team)).filter((e) => !e.def.building).length > 2) this.use(u.id, 'ult', u);
+      } else if (foe && dist(u, foe) < ult.reach && this.near(foe, ult.radius, foe.team).length > 2) this.use(u.id, 'ult', foe);
+    }
+    if (alt && this.time >= u.ready.alt) {
+      if (alt.kind === 'mend') {
+        const e = this.near(u, alt.reach, u.team).find((e) => e !== u && !e.def.building && e.def.hp - e.hp >= alt.heal);
+        if (e) this.use(u.id, 'alt', e);
+      } else if (alt.kind === 'redact' && foe && !foe.def.building && dist(u, foe) < alt.reach) this.use(u.id, 'alt', foe);
+    }
+    if (power && this.time >= u.ready.power) {
       if (power.kind === 'jam') {
         const close = this.near(u, power.radius * 0.8, other(u.team)).filter((e) => e.type !== 'hq');
         if (close.length > 2 || close.some((e) => e.def.radius > 1 || e.def.building)) this.use(u.id, 'power', u);
       } else if (power.kind === 'web' || power.kind === 'redact') {
         if (foe && !foe.def.building && dist(u, foe) < power.reach && this.near(foe, power.radius, foe.team).length > 1) this.use(u.id, 'power', foe);
+      } else if (power.kind === 'blast') {
+        if (foe && dist(u, foe) < power.reach && (foe.def.building || this.near(foe, power.radius, foe.team).length > 1)) this.use(u.id, 'power', foe);
       } else if (power.kind === 'heal') {
         const hurt = this.near(u, power.radius, u.team).filter((e) => !e.def.building).reduce((n, e) => n + e.def.hp - e.hp, 0);
         if (hurt > 110) this.use(u.id, 'power', u);
       }
     }
-    if (this.time < u.ready.move || !foe) return;
+    if (!move || this.time < u.ready.move || !foe) return;
     if (move.kind === 'charge') {
       if (dist(u, foe) > 5 && dist(u, foe) < move.reach && this.clear(u, foe)) this.use(u.id, 'move', foe);
     } else if (u.hp < u.def.hp * 0.35 && this.time - u.hurtAt < 1) {
@@ -573,6 +713,9 @@ export class Sim {
     if (this.mission) this.mission.update(dt); else this.economy(dt);
     this.capture(dt);
     this.mend(dt);
+    this.power(dt);
+    this.listen(dt);
+    this.ultimates(dt);
     for (const u of this.units.values()) this.think(u, dt);
     this.nav.update(dt);
     for (const u of this.units.values()) if (u.agent) this.follow(u);
@@ -654,12 +797,7 @@ export class Sim {
     if (u.carry >= u.def.carry) {
       const home = this.nearest(this.buildings(u.team).filter((b) => b.def.dropoff && b.built === 1), u);
       if (!home || !this.approach(u, home)) return true;
-      const paid = u.carry * this.pay[u.team];
-      this.teams[u.team].scrap += paid;
-      this.teams[u.team].earned.push({ at: this.time, scrap: paid });
-      u.carry = 0;
-      u.dest = null;
-      this.emit('delivered', { id: u.id, team: u.team });
+      this.deliver(u);
       return true;
     }
     const heap = this.heaps[o.id];
@@ -678,9 +816,42 @@ export class Sim {
     return true;
   }
 
+  deliver(u) {
+    const paid = u.carry * this.pay[u.team];
+    this.teams[u.team].scrap += paid;
+    this.teams[u.team].earned.push({ at: this.time, scrap: paid });
+    u.carry = 0;
+    u.dest = null;
+    this.emit('delivered', { id: u.id, team: u.team });
+  }
+
+  /** What a hand-driven worker is doing, in words. */
+  handJob(u) {
+    const near = (list) => list.find((b) => edge(u, b) < REACH);
+    const site = near(this.buildings(u.team).filter((b) => b.built < 1 || b.hp < b.def.hp));
+    if (site) return site.built < 1 ? `Building the ${site.def.name.toLowerCase()}, ${Math.floor(site.built * 100)}%` : `Mending the ${site.def.name.toLowerCase()}`;
+    if (u.carry >= u.def.carry) return 'Full. Walk to your headquarters or a depot to drop it off';
+    if (near(this.heaps.filter((h) => h.left > 0))) return `Digging scrap, ${Math.floor((u.load / u.def.loadTime) * 100)}%`;
+    return 'Walk up to a scrap heap to dig, or an unfinished building to build it';
+  }
+
+  /** A worker driven by a person: standing next to a job does it. */
+  byHand(u, dt) {
+    const near = (list) => list.find((b) => edge(u, b) < REACH);
+    const job = near(this.buildings(u.team).filter((b) => b.built < 1 || b.hp < b.def.hp));
+    const home = u.carry > 0 && near(this.buildings(u.team).filter((b) => b.def.dropoff && b.built === 1));
+    const heap = near(this.heaps.filter((h) => h.left > 0));
+    if (!job && home) { this.deliver(u); return; }
+    if (!job && !(heap && u.carry < u.def.carry)) return;
+    const { order, dest, yaw } = u;
+    u.order = job ? { type: 'build', id: job.id } : { type: 'harvest', id: heap.id };
+    this.labour(u, dt);
+    Object.assign(u, { order, dest, yaw }); // the person decides where to look and go
+  }
+
   /** Walk up to something. True once close enough to work on it. */
   approach(u, b) {
-    if (edge(u, b) < REACH) { this.halt(u); return true; }
+    if (edge(u, b) < REACH) { if (!this.pilots.has(u.id)) this.halt(u); return true; }
     if (!u.dest) { // spread out along the near side
       const side = ((u.id % 5) - 2) * 0.55;
       const spot = this.beside(b, { x: u.x + side, z: u.z - side });
@@ -705,6 +876,99 @@ export class Sim {
       this.emit('returned', { id: u.id, team: h.team, unit: h.type });
       return false;
     });
+  }
+
+  // ---- shields ----
+
+  newDoctrine(team) {
+    const keys = Object.keys(DOCTRINES).filter((k) => k !== this.teams[team].doctrine);
+    this.teams[team].doctrine = keys[Math.floor(this.random() * keys.length)];
+  }
+
+  /** Is this building finished and not jammed? */
+  running(b) { return !!b && b.built === 1 && this.time >= b.stunUntil; }
+
+  /** Share out power, and charge the shields. */
+  power(dt) {
+    for (const team of ['A', 'B']) {
+      const plants = this.buildings(team, 'reactor').filter((b) => this.running(b)).map((b) => ({ b, free: b.def.powers }));
+      const { doctrine } = this.teams[team];
+      for (const p of this.buildings(team, 'projector')) {
+        const fuel = SHIELD.upkeep * dt * this.pay[team], paid = this.teams[team].scrap >= fuel;
+        const from = this.running(p) && paid ? plants.find((s) => s.free > 0 && s.b.id === p.source) ?? plants.find((s) => s.free > 0) : null;
+        if (from) { from.free--; this.teams[team].scrap -= fuel; }
+        p.source = from?.b.id ?? null;
+        p.charge ??= 0;
+        if (!from || this.time < (p.trippedUntil ?? 0)) { p.charge = 0; p.up = false; continue; }
+        const hit = this.time - (p.struckAt ?? -99) < SHIELD.calm;
+        if (!hit || doctrine === 'surge') p.charge = Math.min(p.def.shield, p.charge + SHIELD.recharge * dt);
+        if (p.charge <= 0) p.up = false;
+        else if (p.charge >= p.def.shield * SHIELD.restart) p.up = true;
+      }
+    }
+  }
+
+  /** The layers over a building, outermost first. */
+  layers(u) {
+    return this.buildings(u.team, 'projector').filter((p) => p.up && dist(p, u) < p.def.cover).reverse();
+  }
+
+  /** Let the shields take what they can of a hit. Returns what gets through. */
+  absorb(u, amount) {
+    const layers = this.layers(u);
+    if (!layers.length) return amount;
+    const share = this.teams[u.team].doctrine === 'share';
+    let rest = amount;
+    while (rest > 1e-6 && layers.length) {
+      const part = share ? rest / layers.length : rest;
+      for (const p of share ? [...layers] : [layers[0]]) {
+        const took = Math.min(part, p.charge);
+        p.charge -= took;
+        p.struckAt = this.time;
+        rest -= took;
+        if (p.charge <= 1e-6) { p.charge = 0; p.up = false; layers.splice(layers.indexOf(p), 1); this.emit('layer', { id: p.id, team: p.team }); }
+      }
+    }
+    return rest > 1e-6 ? rest : 0;
+  }
+
+  // ---- hacking ----
+
+  /** Listening posts work through the enemy's signals a stage at a time. */
+  listen(dt) {
+    for (const team of ['A', 'B']) {
+      const { intel } = this.teams[team];
+      intel.rate = 0;
+      if (!this.buildings(team, 'uplink').some((b) => this.running(b))) continue;
+      if (this.tick % 10 === 1 || intel.tapped === undefined) {
+        const theirs = this.buildings(other(team));
+        intel.tapped = this.army(team).some((u) => theirs.some((b) => dist(u, b) < HACK.tapReach));
+      }
+      if (intel.stage >= HACK.stages.length) continue;
+      intel.rate = HACK.base + this.points.filter((p) => p.owner === team).length * HACK.perPoint + (intel.tapped ? HACK.tap : 0);
+      intel.progress += intel.rate * dt;
+      if (intel.progress < HACK.need) continue;
+      intel.progress = 0;
+      intel.stage++;
+      this.emit('intel', { team, stage: intel.stage });
+    }
+  }
+
+  /** Does a team know this yet? */
+  knows(team, what) { return this.teams[team].intel.stage > HACK.stages.indexOf(what); }
+
+  /** With everything known, knock their shields out for a moment. They change their codes and their rule afterwards. */
+  trip(team) {
+    const t = this.teams[team], foe = other(team);
+    if (t.intel.stage < HACK.stages.length || this.winner) return 'intel';
+    if (!this.buildings(foe, 'projector').some((p) => p.built === 1)) return 'none';
+    if (t.scrap < HACK.tripCost) return 'scrap';
+    t.scrap -= HACK.tripCost;
+    for (const p of this.buildings(foe, 'projector')) p.trippedUntil = this.time + HACK.tripTime;
+    t.intel = { stage: 0, progress: 0, rate: 0 };
+    this.newDoctrine(foe);
+    this.emit('tripped', { team });
+    return null;
   }
 
   capture(dt) {
@@ -734,18 +998,18 @@ export class Sim {
       u.hp = Math.min(u.def.hp, u.hp + 5 * dt);
     }
     const t0 = this.teams[u.team];
-    if (t0.rule && u.hp < u.def.hp && !u.def.building && this.time - u.hurtAt > AID.calm && dist(u, t0.aid) < AID.radius) {
+    if (this.habit(u).hurt && u.hp < u.def.hp && !u.def.building && this.time - u.hurtAt > AID.calm && dist(u, t0.aid) < AID.radius) {
       u.hp = Math.min(u.def.hp, u.hp + AID.heal * (u.def.hp > 200 ? 2 : 1) * dt);
     }
     const p = this.pilots.get(u.id);
     if (p) {
+      if (u.def.worker) this.byHand(u, dt);
       if (p.reload > 0 && (p.reload -= dt) <= 0) { p.reload = 0; p.ammo = u.def.hands.mag; }
       return;
     }
     if (!u.def.range || u.leap || u.built < 1) return;
     if (this.time < u.stunUntil) { this.halt(u); return; }
     const look = (this.tick + u.id) % 6 === 0;
-    const o = u.order;
 
     if (!u.def.building && this.tend(u)) {
       const foe = look ? this.pick(u, u.def.range, null) : this.units.get(u.target);
@@ -753,14 +1017,21 @@ export class Sim {
       if (foe && !u.def.worker && !u.leap && this.inRange(u, foe) && this.clear(u, foe)) this.fire(u, foe);
       return;
     }
+    if ((this.tick + u.id) % 20 === 0 && this.time >= (u.freeAt ?? 0)) {
+      // Habits: start on one when idle, and rethink it now and then while it runs.
+      if (u.order.type === 'idle' && !u.order.hold) this.act(u);
+      else if (u.order.auto && !u.def.worker && !this.units.has(u.target) && (this.tick + u.id) % 120 === 0) this.act(u);
+    }
     if (u.def.worker && this.labour(u, dt)) return;
 
+    const o = u.order;
     if (o.type === 'attack') {
       const t = this.units.get(o.id);
       if (t) {
-        if (u.def.hero && (this.tick + u.id) % 15 === 0) this.instinct(u, t);
+        if (u.def.abilities && (this.tick + u.id) % 15 === 0) this.instinct(u, t);
         return this.engage(u, t);
       }
+      u.freeAt = this.time + LULL;
       u.order = { type: 'idle' };
       u.guard = { x: u.x, z: u.z };
       u.target = null;
@@ -773,7 +1044,7 @@ export class Sim {
       if (look) t = this.pick(u, sight, t);
       u.target = t?.id ?? null;
     }
-    if (u.def.hero && (this.tick + u.id) % 15 === 0) this.instinct(u, t);
+    if (u.def.abilities && (this.tick + u.id) % 15 === 0) this.instinct(u, t);
 
     if (o.type === 'idle' || o.type === 'amove') {
       if (t && (o.type === 'amove' || u.def.building || dist(t, u.guard) < Math.max(u.def.range + 9, 16))) return this.engage(u, t);
@@ -799,6 +1070,7 @@ export class Sim {
       this.go(u, o);
       if (Math.hypot(u.vx, u.vz) < 0.4) u.stuck += dt; else u.stuck = 0;
       if (dist(u, o) < 0.9 || (u.stuck > 0.8 && dist(u, o) < 5) || u.stuck > 4) {
+        u.freeAt = o.auto ? 0 : this.time + LULL;
         u.order = { type: 'idle' };
         u.guard = { x: u.x, z: u.z };
         u.stuck = 0;
@@ -810,6 +1082,7 @@ export class Sim {
 
   /** The best enemy to shoot at: near, visible, and preferably the one already being shot. */
   pick(u, sight, current) {
+    const { first } = this.habit(u);
     let best = null, score = Infinity;
     for (const e of this.units.values()) {
       if (e.team === u.team) continue;
@@ -817,10 +1090,19 @@ export class Sim {
       if (d > sight) continue;
       const open = this.clear(u, e);
       if (u.def.building && !open) continue;
-      const s = d + (e.type === 'hq' ? 8 : e.def.building && !e.def.range ? 6 : 0) + (open ? 0 : 12) - (e === current ? 3 : 0);
+      const s = d + (e.type === 'hq' ? 8 : e.def.building && !e.def.range ? 6 : 0) + (open ? 0 : 12) - (e === current ? 3 : 0) + this.taste(first, e);
       if (s < score) { score = s; best = e; }
     }
     return best;
+  }
+
+  /** How much a preference for some targets pulls: lower is more tempting. */
+  taste(first, e) {
+    if (first === 'weak') return e.def.building ? 10 : Math.min(300, e.hp) / 12;
+    if (first === 'heavy') return e.def.building ? 0 : -Math.min(900, e.def.hp) / 35;
+    if (first === 'hero') return e.def.hero ? -25 : 0;
+    if (first === 'base') return e.def.building ? (e.type === 'hq' ? -18 : -25) : 0;
+    return 0;
   }
 
   inRange(u, t) { return dist(u, t) - t.def.radius - (u.def.melee ? u.def.radius : 0) <= u.def.range; }
@@ -875,6 +1157,24 @@ export class Sim {
 
   damage(u, amount, by) {
     if (!this.units.has(u.id)) return;
+    if (by && this.time < by.boostUntil) amount *= 1.5;
+    if (this.time < u.boostUntil) amount *= 0.5;
+    if (u.guarding && by) { // only what comes from in front
+      const off = Math.atan2(by.x - u.x, by.z - u.z) - u.yaw;
+      if (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 1.2) amount *= 0.25;
+    }
+    if (u.def.building && by) {
+      amount *= 1 + Math.max(0, this.time - WEAR.from) / WEAR.per;
+      const through = this.absorb(u, amount);
+      if (!through) {
+        u.hurtAt = this.time;
+        u.hurtBy = by.id;
+        this.emit('shielded', { id: u.id, team: u.team, by: by.id });
+        return;
+      }
+      amount = through;
+    }
+    if (by && by.team !== u.team) this.gain(by, Math.min(amount, u.hp) / ULT.damage);
     u.hp -= amount;
     u.hurtAt = this.time;
     u.hurtBy = by?.id ?? null;
@@ -980,8 +1280,14 @@ class Commander {
     if (!n('workshop')) return 'workshop';
     if (room < 4 && sim.cap(team) < MAX_SUPPLY && !sim.buildings(team, 'depot').some((b) => b.built < 1)) return 'depot';
     if (sim.time > 90 && !n('foundry')) return 'foundry';
+    if (sim.time > 130 && !n('uplink') && sim.buildings(other(team), 'projector').length) return 'uplink';
+    if (sim.time > 150 && n('reactor') < 1) return 'reactor';
+    if (sim.time > 160 && n('reactor') && n('projector') < 1) return 'projector';
     if (sim.time > 200 && n('workshop') < 2) return 'workshop';
     if (sim.time > 260 && n('turret') < 3) return 'turret';
+    if (sim.time > 300 && n('projector') < 2) return 'projector';
+    if (sim.time > 420 && n('reactor') < 2) return 'reactor';
+    if (sim.time > 440 && n('projector') < 3) return 'projector';
     return null;
   }
 
@@ -990,7 +1296,7 @@ class Commander {
     const { sim, team } = this, { hq } = sim.teams[team];
     const from = type === 'turret' ? { x: hq.x * 0.72, z: hq.z * 0.72 } : hq;
     for (let i = 0; i < 40; i++) {
-      const a = sim.random() * Math.PI * 2, r = (type === 'turret' ? 2 : 8) + i * 0.3 + sim.random() * 4;
+      const a = sim.random() * Math.PI * 2, r = (type === 'turret' ? 2 : type === 'projector' ? 7 : 8) + i * 0.3 + sim.random() * 4;
       const x = Math.round(from.x + Math.cos(a) * r), z = Math.round(from.z + Math.sin(a) * r);
       if (!sim.fits(team, type, x, z)) return { x, z };
     }
@@ -1013,6 +1319,8 @@ class Commander {
     const jobs = sim.heaps.some((h) => h.left > 0);
     if (jobs && !queued && workers.length < (sim.time < 60 ? 6 : 9)) sim.train(team, TEAMS[team].worker);
 
+    // Just before an attack, put enough aside to trip their shields.
+    if (sim.knows(team, 'rule') && sim.time > this.nextWave - 20 && me.scrap < HACK.tripCost && sim.buildings(other(team), 'projector').length) return true;
     const type = workers.length ? this.wish() : null;
     if (type && !site) {
       if (me.scrap < UNITS[type].cost) return true;
@@ -1052,9 +1360,12 @@ class Commander {
     this.plan = sim.time + 4;
 
     if (sim.time > this.nextWave && recruits.length >= this.wave) {
-      const goal = sim.teams[other(team)].hq;
+      // Shields up and we know where their power comes from? Go for that first.
+      const plants = sim.knows(team, 'power') ? sim.buildings(other(team), 'reactor') : [];
+      const goal = sim.nearest(plants, me.hq) ?? sim.teams[other(team)].hq;
+      if (sim.trip(team) === null) this.nextWave = sim.time;
       sim.orderMove(army.map((u) => u.id), goal.x, goal.z, 'amove');
-      this.wave = Math.min(18, this.wave + 3);
+      this.wave = Math.min(12, this.wave + 2);
       this.nextWave = sim.time + 60;
       sim.emit('wave', { team, size: army.length });
       return;
