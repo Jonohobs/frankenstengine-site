@@ -523,6 +523,12 @@ export class View {
       if (!u.def.abilities?.alt && !u.def.abilities?.ult) continue;
       const v = this.units.get(u.id);
       if (!v) continue;
+      if (u.hang > sim.time && !v.rope) { // the thread they hang from
+        v.rope = new T.Mesh(CUBE, glow(0xc7d2fe, 0.8));
+        v.rope.scale.set(0.05, 14, 0.05); v.rope.position.y = u.def.height + 7;
+        v.root.add(v.rope);
+      }
+      if (v.rope) v.rope.visible = u.hang > sim.time;
       const near = u.team === 'A' || (you ? Math.hypot(u.x - you.x, u.z - you.z) < 25 : mine.some((m) => Math.hypot(u.x - m.x, u.z - m.z) < 18));
       const ready = u.charge >= 1 && near && u !== you;
       if (ready && !v.spark) {

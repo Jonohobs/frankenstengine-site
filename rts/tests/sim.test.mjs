@@ -412,3 +412,18 @@ test('marching soldiers leave with the next wave and push towards the enemy', as
   run(sim, 22);
   assert.equal(u.order.type, 'amove');
 });
+
+test('pressing thread again mid-swing hangs, and once more drops', async () => {
+  const sim = await battle();
+  const u = sim.spawn('spinner', 'A', -30, 20);
+  sim.possess(u.id);
+  assert.ok(sim.use(u.id, 'move', { x: -10, z: 20 }));
+  run(sim, 0.3);
+  assert.ok(sim.use(u.id, 'move', { x: -10, z: 20 }));
+  const { x, y } = u;
+  run(sim, 1);
+  assert.ok(u.y === y && u.y >= 1.5 && u.x === x);
+  assert.ok(sim.use(u.id, 'move', { x: 0, z: 20 }));
+  run(sim, 1.5);
+  assert.equal(u.y, 0);
+});

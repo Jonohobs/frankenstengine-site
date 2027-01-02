@@ -6,7 +6,7 @@ import { Command } from './command.js';
 import { Soldier } from './soldier.js';
 import { Hud, Tips } from './hud.js';
 import { Sound } from './audio.js';
-import { RULES, START, HACK, STEP, HEROES, UNITS, ALLY_PAY, TEAMS } from './data.js';
+import { RULES, START, HACK, STEP, HEROES, UNITS, ALLY_PAY, TEAMS , POINT_INCOME } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -302,7 +302,7 @@ class Game {
     } else if (e.type === 'died') {
       sound.play(UNITS[e.unit].building || e.unit === 'breaker' || e.unit === 'warden' ? 'big_kill' : 'kill', { at: e, volume: 0.8 });
     } else if (e.type === 'captured') {
-      this.say(e.team === 'A' ? `${e.name} is yours` : `The Censorate took ${e.name}`);
+      this.say(e.team === 'A' ? `${e.name} is yours: +${POINT_INCOME} scrap a second, and faster hacking` : `The Censorate took ${e.name}`);
       sound.play(e.team === 'A' ? 'level_up' : 'downed', { volume: 0.6 });
     } else if (e.type === 'wave') {
       this.say(e.team === 'B' ? 'A Censorate attack is on its way to your base' : 'Your commander is sending everyone at their base. Go with them');

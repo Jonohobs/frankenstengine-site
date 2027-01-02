@@ -7,7 +7,7 @@
 // so a networked game only has to carry these calls.
 import {
   UNITS, TEAMS, POINTS, BUILDINGS, OBSTACLES, MAX_SUPPLY, POINT_INCOME, CAPTURE_TIME, CAPTURE_RADIUS, HALF, STEP,
-  HEROES, heroReturn, HEAPS, HEAP_RADIUS, START, HABIT, WAVE, LULL, AID, HAUL, SHIELD, DOCTRINES, HACK, WEAR, ULT, REFUND, GAP,
+  HEROES, heroReturn, HEAPS, HEAP_RADIUS, START, HABIT, HANG, WAVE, LULL, AID, HAUL, SHIELD, DOCTRINES, HACK, WEAR, ULT, REFUND, GAP,
 } from './data.js';
 
 export const other = (team) => (team === 'A' ? 'B' : 'A');
@@ -128,7 +128,7 @@ export class Sim {
     const u = {
       id: this.nextId++, type, def, team, x, z, hp: def.hp, yaw: team === 'A' ? 2.3 : -0.8, vx: 0, vz: 0,
       order: { type: 'idle' }, guard: { x, z }, target: null, cooldown: this.random() * 0.4,
-      y: 0, vy: 0, leap: null, stunUntil: 0, rootUntil: 0, ready: { move: 0, power: 0, alt: 0 }, charge: 0, casting: null, boostUntil: 0, guarding: false,
+      y: 0, vy: 0, leap: null, stunUntil: 0, rootUntil: 0, ready: { move: 0, power: 0, alt: 0 }, charge: 0, casting: null, boostUntil: 0, guarding: false, hang: 0,
       carry: 0, load: 0, heap: null, dest: null, stuck: 0, jam: 0, asideUntil: 0, hurtAt: -99, hurtBy: null, firedAt: -99, agent: null,
     };
     if (def.building) {
@@ -447,6 +447,7 @@ export class Sim {
     const u = this.units.get(id);
     if (!this.pilots.delete(id) || !u) return;
     u.guarding = false;
+    u.hang = 0;
     u.agent.updateFlags = 7;
     u.agent.maxSpeed = u.def.speed;
     u.guard = { x: u.x, z: u.z };
@@ -463,7 +464,7 @@ export class Sim {
     if (!u) return;
     u.yaw = yaw;
     const held = this.time < u.stunUntil || this.time < u.rootUntil;
-    const speed = held ? 0 : u.def.speed * (u.guarding ? 0.55 : sprint && !u.def.hero ? 1.55 : 1.15);
+    const speed = held || u.hang > this.time ? 0 : u.def.speed * (u.guarding ? 0.55 : sprint && !u.def.hero ? 1.55 : 1.15);
     u.dest = null;
     u.heading = Math.hypot(dx, dz) > 0.1 ? { x: dx, z: dz } : null;
     u.agent.maxSpeed = u.def.speed * 1.6;
@@ -478,7 +479,8 @@ export class Sim {
 
   jump(id) {
     const u = this.piloted(id);
-    if (u && u.y === 0 && !u.leap) u.vy = 8.4;
+    if (u && u.hang) u.hang = 0; // let go
+    else if (u && u.y === 0 && !u.leap) u.vy = 8.4;
   }
 
   reload(id) {
@@ -544,6 +546,8 @@ export class Sim {
   /** Use an ability ('move', 'power', 'alt' or 'ult') towards a point on the ground. Returns whether it went off. */
   use(id, slot, point) {
     const u = this.units.get(id), a = u?.def.abilities?.[slot];
+    // Pressing again mid-swing cuts the swing short, and once more drops you.
+    if (slot === 'move' && a?.kind === 'thread' && (u.leap?.ability === a || u.hang > this.time)) return this.snap(u);
     if (!a || a.kind === 'guard' || this.time < (u.ready[slot] ?? 0) || this.time < u.stunUntil || u.leap || u.casting || this.winner) return false;
     if (slot === 'ult' && u.charge < 1) return false;
     if (slot === 'move' && this.time < u.rootUntil) return false;
@@ -573,6 +577,19 @@ export class Sim {
     } else if (!this.effect(u, a, at)) return false;
     u.ready[slot] = this.time + a.cooldown;
     this.emit('ability', { id, team: u.team, kind: a.kind, slot, from: { x: u.x, z: u.z }, at: u.leap?.to ?? at, radius: a.radius, time: a.time });
+    return true;
+  }
+
+  /** Stop a thread swing where it is and hang there, or let go. */
+  snap(u) {
+    if (!u.leap) { u.hang = 0; return true; }
+    const to = this.nav.closest(clamp(u.x), clamp(u.z));
+    if (!to) return false;
+    u.leap = null;
+    u.x = to.x; u.z = to.z; u.y = Math.max(1.5, u.y); u.vy = 0;
+    u.agent.teleport({ x: to.x, y: 0, z: to.z });
+    u.dest = null;
+    u.hang = this.time + HANG;
     return true;
   }
 
@@ -646,6 +663,7 @@ export class Sim {
 
   stun(u, time, by) {
     u.stunUntil = Math.max(u.stunUntil, this.time + time);
+    u.hang = 0;
     if (u.casting) { // a stun spoils an ultimate that is winding up
       u.casting = null;
       u.charge = ULT.fizzle;
@@ -1229,6 +1247,8 @@ export class Sim {
 
   follow(u) {
     if (u.leap) return this.fly(u);
+    if (u.hang > this.time) { u.vx = u.vz = 0; return; }
+    u.hang = 0;
     if (u.vy || u.y) {
       u.vy -= 22 * STEP;
       u.y = Math.max(0, u.y + u.vy * STEP);

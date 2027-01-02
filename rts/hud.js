@@ -261,7 +261,7 @@ export class Hud {
         const n = b.querySelector('i'), label = left === 0 ? '' : slot === 'ult' ? `${Math.floor(u.charge * 100)}%` : String(Math.ceil(left));
         if (n.textContent !== label) n.textContent = label;
       }
-      const held = sim.time < u.stunUntil ? 'Redacted' : sim.time < u.rootUntil ? 'Pinned' : '';
+      const held = sim.time < u.stunUntil ? 'Redacted' : sim.time < u.rootUntil ? 'Pinned' : u.hang > sim.time ? 'Hanging. Shift or Space to drop' : '';
       text('held', held || (u.def.worker ? sim.handJob(u) : ''));
     }
     this.signs();

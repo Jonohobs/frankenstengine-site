@@ -20,6 +20,8 @@ export const HABITS = {
 // Ultimates charge by fighting (and slowly by themselves), and wind up before they land.
 export const ULT = { trickle: 90, damage: 900, heal: 700, windup: 1, fizzle: 0.5 };
 
+export const HANG = 4; // seconds the Spinner can hang from a cut thread
+
 export const HABIT = { idle: 'guard', first: 'near', hurt: 0, powers: true };
 export const WAVE = 25; // seconds between the waves that march out, as in a MOBA
 export const LULL = 8; // seconds a unit waits where you sent it before going back to its habits
@@ -83,7 +85,7 @@ export const UNITS = {
     blurb: 'Swings across the map on nanotube threads and pins enemies in webs.',
     hands: { damage: 14, cooldown: 0.09, mag: 40, reload: 1.2, spread: 0.02, fov: 80, scopeFov: 45 },
     abilities: {
-      move: { name: 'Thread', kind: 'thread', cooldown: 4.5, reach: 32, speed: 30, arc: 3.2, tip: 'Pull yourself to where you aim, over anything' },
+      move: { name: 'Thread', kind: 'thread', cooldown: 4.5, reach: 32, speed: 30, arc: 3.2, tip: 'Pull yourself to where you aim. Press again to stop and hang' },
       power: { name: 'Web', kind: 'web', cooldown: 10, reach: 28, radius: 5.5, time: 3.5, damage: 20, tip: 'Pin everyone where you aim' },
       alt: { name: 'Yank', kind: 'yank', cooldown: 8, reach: 26, tip: 'Drag one enemy to you' },
       ult: { name: 'Cocoon', kind: 'web', reach: 34, radius: 9, time: 5, damage: 70, tip: 'A huge web where you aim' },
