@@ -460,3 +460,18 @@ test('phantoms do no harm and fade, and outposts give their perk', async () => {
   sim.damage(other, 100, bard);
   assert.ok(Math.abs(other.def.hp - other.hp - 110) < 1e-6);
 });
+
+test('a barrel needs damage, then alarms, then blows up both sides; the Larper hushes it', async () => {
+  const sim = await battle();
+  const keg = sim.barrels[0], a = sim.spawn('saboteur', 'A', keg.x + 2, keg.z), b = sim.spawn('sentry', 'B', keg.x - 2, keg.z);
+  sim.strike(keg, 30, a);
+  assert.equal(keg.fuse, 0);
+  sim.strike(keg, 40, a);
+  assert.ok(keg.fuse && !keg.quiet);
+  run(sim, 3.2);
+  assert.ok(keg.gone && !sim.units.has(a.id) && !sim.units.has(b.id));
+  const next = sim.barrels[1];
+  sim.spawn('larper', 'A', next.x + 8, next.z);
+  sim.strike(next, 100, null);
+  assert.ok(next.quiet);
+});

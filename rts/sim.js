@@ -7,7 +7,7 @@
 // so a networked game only has to carry these calls.
 import {
   UNITS, TEAMS, POINTS, BUILDINGS, OBSTACLES, MAX_SUPPLY, POINT_INCOME, CAPTURE_TIME, CAPTURE_RADIUS, HALF, STEP,
-  HEROES, heroReturn, HEAPS, HEAP_RADIUS, START, HABIT, HANG, HASTE, HACK_WALL, WAVE, LULL, AID, HAUL, SHIELD, DOCTRINES, HACK, WEAR, ULT, REFUND, GAP,
+  HEROES, heroReturn, HEAPS, HEAP_RADIUS, START, HABIT, HANG, HASTE, HACK_WALL, BARREL, BARRELS, WAVE, LULL, AID, HAUL, SHIELD, DOCTRINES, HACK, WEAR, ULT, REFUND, GAP,
 } from './data.js';
 
 export const other = (team) => (team === 'A' ? 'B' : 'A');
@@ -91,6 +91,7 @@ export class Sim {
     this.pilots = new Map(); // unit id -> { ammo, reload }
     this.fallen = []; // heroes waiting to come back
     this.fields = []; // healing circles
+    this.barrels = BARRELS.map(([x, z], id) => ({ id, x, z, home: { x, z }, hp: BARREL.hp, fuse: 0, quiet: false, gone: 0 }));
     this.points = POINTS.map((p, id) => ({ ...p, id, owner: null, claim: null, progress: 0 }));
     this.teams = {};
     for (const [key, t] of Object.entries(TEAMS)) {
@@ -504,7 +505,13 @@ export class Sim {
       const t = rayCylinder(from, dir, e, e.def.radius * (e.def.building ? 0.85 : 1.1), e.def.height, best);
       if (t !== null && t < best) { best = t; unit = e; }
     }
-    return { unit, at: { x: origin.x + dir.x * best, y: origin.y + dir.y * best, z: origin.z + dir.z * best } };
+    let barrel = null;
+    for (const b of this.barrels) {
+      if (b.gone) continue;
+      const t = rayCylinder(origin, dir, b, BARREL.radiusHit, BARREL.height, best);
+      if (t !== null && t < best) { best = t; barrel = b; unit = null; }
+    }
+    return { unit, barrel, at: { x: origin.x + dir.x * best, y: origin.y + dir.y * best, z: origin.z + dir.z * best } };
   }
 
   /** Pull the trigger. A shot goes exactly where the ray points; returns whoever it hit. */
@@ -517,9 +524,10 @@ export class Sim {
     p.ammo--;
     u.cooldown = hands.cooldown;
     u.firedAt = this.time;
-    const { unit: hit, at: to } = this.trace(u.team, origin, dir);
+    const { unit: hit, barrel, at: to } = this.trace(u.team, origin, dir);
     this.emit('shot', { id, unit: u.type, team: u.team, to, hit: !!hit, hands: true });
     if (hands.splash) this.explode(to, hands.splash, hands.damage, u, hit);
+    else if (barrel) this.strike(barrel, hands.damage, u);
     else if (hit) this.damage(hit, hands.damage, u);
     if (p.ammo === 0) this.reload(id);
     return hit;
@@ -531,6 +539,10 @@ export class Sim {
     u.cooldown = cooldown;
     u.firedAt = this.time;
     const face = Math.atan2(dir.x, dir.z);
+    for (const b of this.barrels) {
+      const off = Math.atan2(b.x - u.x, b.z - u.z) - face;
+      if (!b.gone && dist(u, b) < reach + 0.8 && Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < arc) this.strike(b, damage, u);
+    }
     let first = null;
     for (const e of [...this.units.values()]) {
       if (e.team === u.team || dist(u, e) - e.def.radius > reach) continue;
@@ -646,6 +658,14 @@ export class Sim {
       this.gain(u, healed / ULT.heal);
       at.x = e.x; at.z = e.z;
     } else if (a.kind === 'yank') {
+      const keg = closest(this.barrels.filter((b) => !b.gone && dist(b, at) < 3));
+      const mark = keg && this.nearest([...this.units.values()].filter((e) => e.team !== u.team && dist(e, keg) < BARREL.throw), keg);
+      if (mark) { // thrown at whoever is nearest it, fuse lit
+        keg.x = mark.x; keg.z = mark.z;
+        at.x = mark.x; at.z = mark.z;
+        if (!keg.fuse) this.light(keg, u);
+        return true;
+      }
       const e = closest(foes(3).filter((e) => !e.def.building && !e.leap));
       if (!e) return false;
       const d = Math.max(0.01, dist(u, e)), gap = u.def.radius + e.def.radius + 1;
@@ -761,6 +781,7 @@ export class Sim {
     this.listen(dt);
     this.ultimates(dt);
     this.tamper(dt);
+    this.powder();
     for (const u of [...this.units.values()]) if (u.fake && this.time >= u.fake) this.remove(u);
     for (const u of this.units.values()) this.think(u, dt);
     this.nav.update(dt);
@@ -1201,11 +1222,42 @@ export class Sim {
 
   explode(at, radius, damage, by, direct) {
     this.emit('blast', { at, radius });
+    for (const b of this.barrels) if (!b.gone && dist(b, at) < radius + 0.8) this.strike(b, damage, by);
     for (const e of [...this.units.values()]) {
       if (e.team === by.team) continue;
       if (e === direct) { this.damage(e, damage, by); continue; }
       const d = dist(e, at) - e.def.radius;
       if (d < radius) this.damage(e, damage * 0.6 * (1 - Math.max(0, d) / radius), by);
+    }
+  }
+
+  /** Damage a barrel. Enough of it lights the fuse; a Larper close by keeps the alarm silent. */
+  strike(b, amount, by) {
+    if (b.gone || b.fuse || by?.fake) return;
+    b.hp -= amount;
+    if (b.hp <= 0) this.light(b, by);
+  }
+
+  light(b, by) {
+    b.fuse = this.time + BARREL.fuse;
+    b.quiet = [...this.units.values()].some((u) => u.type === 'larper' && !u.fake && (u === by || dist(u, b) < BARREL.hush));
+    if (!b.quiet) this.emit('alarm', { id: b.id, at: { x: b.x, z: b.z }, radius: BARREL.radius, time: BARREL.fuse });
+  }
+
+  powder() {
+    for (const b of this.barrels) {
+      if (b.gone) {
+        if (this.time >= b.gone) Object.assign(b, { ...b.home, hp: BARREL.hp, fuse: 0, gone: 0 });
+        continue;
+      }
+      if (!b.fuse) continue;
+      if (!b.quiet && this.tick % 12 === 0) this.emit('beep', { at: { x: b.x, z: b.z } });
+      if (this.time < b.fuse) continue;
+      b.gone = this.time + BARREL.back;
+      this.emit('blast', { at: { x: b.x, y: 0.6, z: b.z }, radius: BARREL.radius });
+      // It doesn't care whose side you are on.
+      for (const u of [...this.units.values()]) if (dist(u, b) - u.def.radius < BARREL.radius) this.damage(u, BARREL.damage * (u.def.building ? 0.6 : 1), null);
+      for (const o of this.barrels) if (!o.gone && dist(o, b) < BARREL.radius) this.strike(o, BARREL.hp, null);
     }
   }
 

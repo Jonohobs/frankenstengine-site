@@ -512,6 +512,26 @@ export class View {
     });
   }
 
+  /** Explosive barrels: red, and flashing once their fuse is lit, unless someone has hushed them. */
+  kegs(now) {
+    this.barrelViews ??= this.sim.barrels.map(() => {
+      const g = new T.Group();
+      const drum = new T.Mesh(PIPE, toon(0xb91c1c));
+      drum.scale.set(0.75, 1.4, 0.75); drum.position.y = 0.7; drum.castShadow = true;
+      const band = new T.Mesh(PIPE, toon(0xfacc15));
+      band.scale.set(0.79, 0.2, 0.79); band.position.y = 0.85;
+      g.add(drum, band);
+      this.scene.add(g);
+      return { g, band };
+    });
+    this.sim.barrels.forEach((b, i) => {
+      const { g, band } = this.barrelViews[i];
+      g.visible = !b.gone;
+      g.position.set(b.x, 0, b.z);
+      band.visible = !b.fuse || b.quiet || Math.sin(now * 18) > 0;
+    });
+  }
+
   /** An ultimate is winding up: a ring where it will land, that closes in as it does. */
   warn(e) {
     const color = e.team === 'A' ? 0xfbbf24 : 0xff3b3b;
@@ -661,6 +681,7 @@ export class View {
     }
     else if (e.type === 'ability') this.ability(e);
     else if (e.type === 'warn') this.warn(e);
+    else if (e.type === 'alarm') this.warn({ ...e, team: 'B' });
     else if (e.type === 'swing') this.swing(e);
   }
 
@@ -770,6 +791,7 @@ export class View {
     });
     const post = sim.teams.A;
     this.shields(now);
+    this.kegs(now);
     this.telltales();
     this.aid.visible = sim.kinds('A').some((type) => post.habits[type]?.hurt);
     this.aid.position.set(post.aid.x, 0, post.aid.z);

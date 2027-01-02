@@ -87,7 +87,7 @@ export const UNITS = {
     abilities: {
       move: { name: 'Thread', kind: 'thread', cooldown: 4.5, reach: 32, speed: 30, arc: 3.2, tip: 'Pull yourself to where you aim. Press again to stop and hang' },
       power: { name: 'Web', kind: 'web', cooldown: 10, reach: 28, radius: 5.5, time: 3.5, damage: 20, tip: 'Pin everyone where you aim' },
-      alt: { name: 'Yank', kind: 'yank', cooldown: 8, reach: 26, tip: 'Drag one enemy to you' },
+      alt: { name: 'Yank', kind: 'yank', cooldown: 8, reach: 26, tip: 'Drag one enemy to you, or fling a barrel at theirs' },
       ult: { name: 'Cocoon', kind: 'web', reach: 34, radius: 9, time: 5, damage: 70, tip: 'A huge web where you aim' },
     },
   },
@@ -223,6 +223,10 @@ export const PERKS = {
   power: 'your whole side hits 10% harder',
   heal: 'your units standing there are patched up',
 };
+// Explosive barrels. Nothing happens until one has taken enough damage; then it sounds an alarm and blows.
+export const BARREL = { hp: 60, fuse: 3, radius: 6, damage: 170, radiusHit: 0.8, height: 1.4, back: 60, hush: 10, throw: 20 };
+export const BARRELS = [[-14, 11], [14, -11], [-19, -15], [19, 15]];
+
 export const HASTE = 1.35; // how much quicker the Larper's song makes you
 export const HACK_WALL = 3; // seconds a hero stands by an enemy barricade to turn it
 

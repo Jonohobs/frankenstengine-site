@@ -286,6 +286,7 @@ class Game {
     else if (e.type === 'swing') sound.play('dash', { at: mine ? null : at, volume: 0.35, rate: 1.4 });
     else if (e.type === 'warn') sound.play('boss', { at: mine ? null : e.at, volume: 0.8, rate: 1.6 });
     else if (e.type === 'hacked') { this.say(e.team === 'A' ? 'Barricade hacked: it covers your side now' : 'They hacked one of your barricades'); sound.play('ui', { volume: 0.7, rate: 0.7 }); }
+    else if (e.type === 'beep') sound.play('ui', { at: e.at, volume: 0.8, rate: 2 });
     else if (e.type === 'fizzle') { if (mine) this.say('Your ultimate was interrupted'); }
     else if (e.type === 'ability') {
       const name = { song: 'level_up', lure: 'ui', decoys: 'dash', mend: 'level_up', rally: 'level_up', blast: 'impact', yank: 'dash', jam: 'boss', web: 'dash', thread: 'dash', heal: 'level_up', redact: 'downed' }[e.kind] ?? 'dash';
