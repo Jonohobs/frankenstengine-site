@@ -323,7 +323,10 @@ class Game {
       sound.play('level_up', { at: this.role === 'hero' ? at : null, volume: 0.5 });
     } else if (e.type === 'empty') this.say('A scrap heap has run out');
     else if (e.type === 'scrapped') sound.play('impact', { at: e, volume: 0.6 });
-    else if (e.type === 'delivered' && e.team === 'A') sound.play('coin', { at, volume: 0.12, gap: 0.5 });
+    else if (e.type === 'delivered' && e.team === 'A') {
+      sound.play('coin', { at, volume: mine ? 0.5 : 0.12, gap: 0.5 });
+      if (mine) this.say('Scrap delivered');
+    }
     else if (e.type === 'over') this.finish(e.winner);
   }
 

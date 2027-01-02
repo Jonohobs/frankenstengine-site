@@ -723,6 +723,16 @@ export class Sim {
     this.emit('delivered', { id: u.id, team: u.team });
   }
 
+  /** What a hand-driven worker is doing, in words. */
+  handJob(u) {
+    const near = (list) => list.find((b) => edge(u, b) < REACH);
+    const site = near(this.buildings(u.team).filter((b) => b.built < 1 || b.hp < b.def.hp));
+    if (site) return site.built < 1 ? `Building the ${site.def.name.toLowerCase()}, ${Math.floor(site.built * 100)}%` : `Mending the ${site.def.name.toLowerCase()}`;
+    if (u.carry >= u.def.carry) return 'Full. Walk to your headquarters or a depot to drop it off';
+    if (near(this.heaps.filter((h) => h.left > 0))) return `Digging scrap, ${Math.floor((u.load / u.def.loadTime) * 100)}%`;
+    return 'Walk up to a scrap heap to dig, or an unfinished building to build it';
+  }
+
   /** A worker driven by a person: standing next to a job does it. */
   byHand(u, dt) {
     const near = (list) => list.find((b) => edge(u, b) < REACH);

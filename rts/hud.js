@@ -224,7 +224,7 @@ export class Hud {
         if (n.textContent !== label) n.textContent = label;
       }
       const held = sim.time < u.stunUntil ? 'Redacted' : sim.time < u.rootUntil ? 'Pinned' : '';
-      text('held', held);
+      text('held', held || (u.def.worker ? sim.handJob(u) : ''));
     }
     this.signs();
     this.drawMap();
