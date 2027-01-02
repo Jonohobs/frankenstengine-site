@@ -26,11 +26,15 @@ const heroClips = ['Idle', 'Idle_Gun_Pointing', 'Idle_Gun_Shoot', 'Run', 'Run_Sh
 const LUDDITE = { Ninja_Main: [0.05, 0.05, 0.06], Ninja_Secondary: [0.5, 0.17, 0.02], Belt: [0.9, 0.35, 0.03], Birb_Secondary: [0.2, 0.2, 0.22] };
 const SPINNER = { Brown: [0.1, 0.1, 0.42], Brown2: [0.14, 0.12, 0.6], DarkBrown: [0.04, 0.04, 0.16], LightBrown: [0.35, 0.36, 0.95], Metal: [0.65, 0.68, 1] };
 const ARCHITECT = { Metal: [0.62, 0.78, 0.82], Metal_Dark: [0.05, 0.3, 0.38], Blue: [0.01, 0.42, 0.55], DarkBrown: [0.03, 0.09, 0.13] };
+const SCAVENGER = { Shirt: [0.85, 0.3, 0.03], Pants: [0.1, 0.12, 0.2], Socks: [0.06, 0.06, 0.08] };
+const HAULER = { 'Material.001': [0.05, 0.2, 0.75], 'Material.002': [0.3, 0.34, 0.45] };
 
 const models = {
   ninja_brute: { colors: LUDDITE, clips: ['Idle', 'Run', 'Walk', 'Punch', 'Jump_Idle', 'Death'], drop: /sword|katana|weapon/i },
   hooded_adventurer: { colors: SPINNER, clips: heroClips, drop: /sword/i },
   monarch: { colors: ARCHITECT, clips: heroClips, drop: /sword/i },
+  worker: { colors: SCAVENGER, clips: ['Man_Idle', 'Man_Run', 'Man_Walk', 'Man_Punch', 'Man_Death'] },
+  robot_flyer: { colors: HAULER, clips: [...robotClips, 'Dead'] },
   soldier: { keepWeapon: 'AK', clips: ['Idle', 'Idle_Shoot', 'Run', 'Run_Gun', 'Death'] },
   mech: { clips: ['Idle', 'Run', 'Walk', 'Shoot_Big', 'Death'] },
   robot_gunner: { colors: CENSORATE, clips: robotClips },
@@ -38,7 +42,7 @@ const models = {
   robot_large: { colors: CENSORATE, clips: robotClips },
   robot_flyer_gun: { clips: [...robotClips, 'Dead'] },
   turret_double: {}, hangar: {}, generator_large: {}, generator: {}, satellite_dish: {},
-  barrels: {}, rock_large: {}, rock_tall: {}, crystal_rock: {}, blaster_d: {}, blaster_h: {}, blaster_n: {}, building_a: {},
+  barrels: {}, rock_large: {}, rock_tall: {}, crystal_rock: {}, blaster_d: {}, blaster_h: {}, blaster_n: {}, building_c: {}, building_e: {}, truck_flat: {},
 };
 const WEAPONS = ['Revolver', 'Sniper', 'Revolver_Small', 'Pistol', 'SMG', 'GrenadeLauncher', 'ShortCannon',
   'Shotgun', 'Sniper_2', 'RocketLauncher', 'AK', 'Shovel', 'Knife_2', 'Knife_1'];

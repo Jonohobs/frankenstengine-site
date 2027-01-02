@@ -1,7 +1,8 @@
 // Pathfinding and crowd movement, from Recast/Detour (the library behind most big engines' navmeshes).
-import { init, Crowd, NavMeshQuery, generateSoloNavMesh } from './vendor/recast.js';
-import { HALF, OBSTACLES, BUILDINGS, UNITS } from './data.js';
+import { init, Crowd, NavMeshQuery, generateTileCache } from './vendor/recast.js';
+import { HALF, OBSTACLES } from './data.js';
 
+const MARGIN = 0.9; // how far paths keep from anything solid
 const REACH = { halfExtents: { x: 6, y: 0.5, z: 6 } };
 
 function geometry() {
@@ -24,7 +25,6 @@ function geometry() {
   const H = HALF;
   quad([-H, 0, -H], [-H, 0, H], [H, 0, H], [H, 0, -H]);
   for (const o of OBSTACLES) box(o.x, o.z, o.w, o.d);
-  for (const b of BUILDINGS) { const r = UNITS[b.type].radius * 1.7; box(b.x, b.z, r, r); }
   return [positions, indices];
 }
 
@@ -32,12 +32,15 @@ export async function createNav() {
   await init();
   const cs = 0.3;
   const [positions, indices] = geometry();
-  const { success, navMesh, error } = generateSoloNavMesh(positions, indices, {
-    cs, ch: 0.2, walkableRadius: 3, walkableHeight: 10, walkableClimb: 1, minRegionArea: 40,
+  const { success, navMesh, tileCache, error } = generateTileCache(positions, indices, {
+    cs, ch: 0.2, tileSize: 48, walkableRadius: MARGIN / cs, walkableHeight: 10, walkableClimb: 1,
+    expectedLayersPerTile: 2, maxObstacles: 128,
   });
   if (!success) throw new Error(`navmesh: ${error}`);
   const query = new NavMeshQuery(navMesh);
-  const crowd = new Crowd(navMesh, { maxAgents: 96, maxAgentRadius: 1.6 });
+  const crowd = new Crowd(navMesh, { maxAgents: 128, maxAgentRadius: 1.6 });
+
+  const settle = () => { for (let i = 0; i < 40 && !tileCache.update(navMesh).upToDate; i++); };
 
   return {
     /** The nearest spot a unit can stand on. */
@@ -51,8 +54,16 @@ export async function createNav() {
         collisionQueryRange: radius * 10, pathOptimizationRange: 20, separationWeight: 1.5,
       });
     },
+    /** Something solid appears: a building or a scrap heap, as a square. Returns a handle for clear(). */
+    block(x, z, half) {
+      const h = half + MARGIN;
+      const { obstacle } = tileCache.addBoxObstacle({ x, y: 0, z }, { x: h, y: 1, z: h }, 0);
+      settle();
+      return obstacle;
+    },
+    clear(obstacle) { tileCache.removeObstacle(obstacle); settle(); },
     remove: (agent) => crowd.removeAgent(agent),
     update: (dt) => crowd.update(dt),
-    destroy() { crowd.destroy(); query.destroy(); navMesh.destroy(); },
+    destroy() { crowd.destroy(); query.destroy(); tileCache.destroy(); navMesh.destroy(); },
   };
 }

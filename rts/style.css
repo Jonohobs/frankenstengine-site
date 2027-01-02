@@ -43,18 +43,30 @@ meter::-moz-meter-bar{background:var(--ally)}
 #deck section{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:.7rem}
 #squad{width:min(460px,46vw);height:180px;display:flex;flex-direction:column}
 #who{font-size:.9rem;font-weight:700}
-#faces{flex:1;display:flex;flex-wrap:wrap;gap:4px;align-content:flex-start;margin:.55rem 0;overflow:hidden}
-#faces button{width:34px;height:30px;padding:0;font-size:.7rem;position:relative}
+#faces{flex:1;display:flex;flex-wrap:wrap;gap:3px;align-content:flex-start;margin:.4rem 0;overflow:hidden}
+#faces button{width:32px;height:26px;padding:0;font-size:.7rem;position:relative}
 #faces button.hero{border-color:var(--accent)}
 #faces button::after{content:'';position:absolute;left:3px;bottom:3px;height:3px;width:calc((100% - 6px)*var(--hp));background:var(--ally)}
 .row{display:flex;gap:.5rem}
 .row .go{margin-left:auto}
-#train{display:flex;flex-direction:column;gap:.5rem;width:230px;height:180px;justify-content:center}
-#train button{position:relative;text-align:left;padding:.6em .8em;overflow:hidden}
-#train button::before{content:'';position:absolute;inset:0;background:#f9731655;transform-origin:left;transform:scaleX(var(--job,0))}
-#train button>*{position:relative}
-#train small{display:flex;justify-content:space-between;font:.8rem 'Share Tech Mono',monospace;color:var(--soft);margin-top:.2em}
-#train em{font-style:normal;color:var(--accent)}
+#about{font-size:.85rem;color:var(--soft)}
+#about:empty{display:none}
+#standing{display:flex;gap:.4rem;align-items:center;font-size:.85rem;color:var(--soft);margin-bottom:.5rem}
+#standing button{padding:.25em .6em;font-size:.72rem}
+#standing .on{border-color:var(--accent)}
+#idle{padding:.15em .5em;border-color:var(--accent);margin-left:.3em}
+#make{width:250px;height:180px;display:flex;flex-direction:column;gap:.4rem;padding:.5rem!important}
+#tabs{display:flex;gap:.3rem}
+#tabs button{flex:1;padding:.35em;color:var(--soft)}
+#tabs button[aria-pressed=true]{color:var(--ink);border-color:var(--accent)}
+.options{flex:1;display:flex;flex-direction:column;gap:.3rem}
+.options button{flex:0 1 31px;position:relative;overflow:hidden;display:flex;justify-content:space-between;align-items:center;padding:0 .7em;text-align:left}
+.options button::before{content:'';position:absolute;inset:0;background:#f9731655;transform-origin:left;transform:scaleX(var(--job,0))}
+.options button>*{position:relative}
+.options em{font:.85rem 'Share Tech Mono',monospace;color:var(--accent);white-space:pre}
+.options .off{color:var(--soft)}
+.options .off em{color:var(--soft)}
+.options .on{border-color:var(--accent);background:#3a2413}
 
 #fps{position:fixed;inset:0;pointer-events:none}
 #cross{position:absolute;left:50%;top:50%}
@@ -133,13 +145,14 @@ body.touch.inside #leave{display:block}
   #points{order:9;width:100%;justify-content:center}
   #deck{gap:.4rem;padding:.4rem;flex-wrap:wrap}
   #minimap{width:112px;height:112px}
-  #train{width:auto;flex:1;height:112px;padding:.4rem;gap:.35rem}
-  #train button{padding:.4em .6em}
+  #make{width:auto;flex:1;height:auto;min-height:112px;padding:.4rem!important}
+  .options button{flex:0 0 27px;font-size:.72rem}
   #squad{order:3;width:100%;height:auto;padding:.5rem}
   #faces{display:none}
   .row{margin-top:.4rem}
-  #tip{bottom:225px;padding:0 1rem}
-  #notice{top:6.4rem}
+  #standing{margin:.4rem 0 0;flex-wrap:wrap}
+  #tip{bottom:330px;padding:0 1rem}
+  #notice{top:7.6rem;padding:0 1rem}
 }
 @media (max-width:900px) and (max-height:480px){
   #squad{order:0;width:auto;flex:1}

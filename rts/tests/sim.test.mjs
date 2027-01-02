@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Sim, rayBox, rayCylinder, formation } from '../sim.js';
 import { createNav } from '../nav.js';
-import { STEP, UNITS, OBSTACLES, POINTS, BUILDINGS, UNIT_CAP } from '../data.js';
+import { STEP, UNITS, OBSTACLES, POINTS, BUILDINGS, HEAPS, MAX_SUPPLY, AID } from '../data.js';
 
 async function battle(opts = {}) {
   const nav = await createNav();
@@ -30,7 +30,7 @@ test('formations give everyone their own spot', () => {
 });
 
 test('the map is fair and every point can be reached from both bases', async () => {
-  for (const list of [OBSTACLES, POINTS, BUILDINGS]) {
+  for (const list of [OBSTACLES, POINTS, BUILDINGS, HEAPS]) {
     for (const o of list) assert.ok(list.some((m) => Math.abs(m.x + o.x) < 1e-6 && Math.abs(m.z + o.z) < 1e-6));
   }
   for (const p of POINTS) {
@@ -67,9 +67,21 @@ test('holding a point captures it and pays scrap', async () => {
   assert.ok(sim.teams.A.income > before);
 });
 
-test('training costs scrap, takes time and respects the cap', async () => {
+/** Put up a finished building at the first clear spot near the base. */
+function ready(sim, type, team = 'A') {
+  const { hq } = sim.teams[team];
+  for (let r = 6; r < 30; r++) for (let a = 0; a < 6.3; a += 0.3) {
+    const x = Math.round(hq.x + Math.cos(a) * r), z = Math.round(hq.z + Math.sin(a) * r);
+    if (!sim.fits(team, type, x, z)) return sim.spawn(type, team, x, z);
+  }
+  throw new Error('no room');
+}
+
+test('training needs the right building, costs scrap, takes time and respects the cap', async () => {
   const sim = await battle();
   sim.teams.A.scrap = 60;
+  assert.equal(sim.train('A', 'saboteur'), 'building');
+  ready(sim, 'workshop');
   assert.equal(sim.train('A', 'saboteur'), null);
   assert.equal(sim.teams.A.scrap, 10);
   assert.equal(sim.train('A', 'saboteur'), 'scrap');
@@ -79,10 +91,123 @@ test('training costs scrap, takes time and respects the cap', async () => {
   sim.teams.A.scrap = 1e5;
   for (let i = 0; i < 40; i++) sim.train('A', 'saboteur');
   assert.equal(sim.train('A', 'saboteur'), 'cap');
-  assert.equal(sim.recruits('A').length + sim.teams.A.queue.length, UNIT_CAP);
+  assert.equal(sim.supply('A'), sim.cap('A'));
+  const before = sim.cap('A');
+  ready(sim, 'depot');
+  assert.equal(sim.cap('A'), before + UNITS.depot.feeds);
   const scrap = sim.teams.A.scrap;
-  sim.cancel('A', 0);
+  sim.cancel('A', 'saboteur');
   assert.equal(sim.teams.A.scrap, scrap + UNITS.saboteur.cost);
+  for (let i = 0; i < 4; i++) ready(sim, 'depot');
+  assert.equal(sim.cap('A'), MAX_SUPPLY);
+});
+
+test('workers carry scrap home, and move on when a heap runs out', async () => {
+  const sim = await battle();
+  const before = sim.heaps.reduce((n, h) => n + h.left, 0);
+  const scrap = sim.teams.A.scrap;
+  run(sim, 40);
+  assert.ok(sim.teams.A.scrap - scrap > 80, `earned ${sim.teams.A.scrap - scrap}`);
+  assert.ok(sim.heaps.reduce((n, h) => n + h.left, 0) < before);
+  const u = sim.workers('A')[0], first = sim.heaps[u.order.id];
+  first.left = 1;
+  run(sim, 30);
+  assert.equal(first.left, 0);
+  assert.ok(sim.workers('A').every((w) => w.order.type === 'harvest' && w.order.id !== first.id));
+});
+
+test('a worker puts up a building, then goes back to the scrap', async () => {
+  const sim = await battle();
+  sim.teams.A.scrap = 100;
+  assert.equal(sim.place('A', 'turret', -40, 36), 'needs');
+  assert.equal(sim.place('A', 'workshop', sim.teams.A.hq.x + 4, sim.teams.A.hq.z), 'blocked');
+  assert.equal(sim.place('A', 'workshop', OBSTACLES[0].x, OBSTACLES[0].z), 'blocked');
+  assert.equal(sim.place('A', 'workshop', 200, 0), 'blocked');
+  const b = sim.place('A', 'workshop', -40, 36);
+  assert.equal(b.type, 'workshop', String(b));
+  assert.ok(sim.teams.A.scrap < 1);
+  sim.teams.A.scrap = 500;
+  assert.equal(sim.train('A', 'saboteur'), 'building', 'not while it is going up');
+  run(sim, UNITS.workshop.buildTime + 8);
+  assert.equal(b.built, 1);
+  assert.equal(b.hp, b.def.hp);
+  assert.equal(sim.train('A', 'saboteur'), null);
+  assert.ok(sim.workers('A').every((u) => u.order.type === 'harvest'));
+});
+
+test('buildings block the way, and the ground clears when they go', async () => {
+  const sim = await battle();
+  const b = ready(sim, 'foundry');
+  const off = (p) => Math.max(Math.abs(p.x - b.x), Math.abs(p.z - b.z));
+  assert.ok(off(sim.nav.closest(b.x, b.z)) > b.def.radius * 0.85);
+  const scrap = sim.teams.A.scrap;
+  assert.ok(sim.scrap(b.id));
+  assert.equal(sim.teams.A.scrap, scrap + b.def.cost * 0.75);
+  assert.ok(off(sim.nav.closest(b.x, b.z)) < 0.5);
+  assert.equal(sim.scrap(sim.teams.A.hq.id), false);
+});
+
+test('however tightly a base is packed, everyone can still get out', async () => {
+  const sim = await battle();
+  let n = 0;
+  for (let x = -60; x < -20; x++) for (let z = 20; z < 60; z++) for (const type of ['foundry', 'depot', 'turret']) {
+    if (!sim.fits('A', type, x, z)) { sim.spawn(type, 'A', x, z); n++; }
+  }
+  assert.ok(n > 20, `${n} buildings`);
+  for (const u of sim.army('B')) sim.damage(u, 1e4);
+  const u = sim.spawn('breaker', 'A', -47, 39);
+  sim.orderMove([u.id], 0, 0);
+  run(sim, 60);
+  assert.ok(Math.hypot(u.x, u.z) < 6, `stopped at ${u.x.toFixed(1)}, ${u.z.toFixed(1)}`);
+});
+
+test('workers mend damaged buildings for a little scrap', async () => {
+  const sim = await battle();
+  const b = ready(sim, 'workshop');
+  b.hp = 900;
+  sim.orderBuild([sim.workers('A')[0].id], b.id);
+  run(sim, 25);
+  assert.equal(b.hp, b.def.hp);
+});
+
+test('the hurt walk to the aid post, mend, and go back to what they were doing', async () => {
+  const sim = await battle();
+  for (const u of sim.army('A').filter((v) => v.type === 'spinner')) sim.damage(u, 1e4);
+  const u = sim.spawn('saboteur', 'A', -25, 0);
+  sim.setRule('A', 0.3, { x: -36, z: 20 });
+  const home = { ...u.guard };
+  u.hp = 15;
+  run(sim, 0.2);
+  assert.equal(u.order.type, 'retreat');
+  run(sim, 5);
+  assert.ok(Math.hypot(u.x - sim.teams.A.aid.x, u.z - sim.teams.A.aid.z) < AID.radius);
+  run(sim, 14);
+  assert.equal(u.order.type, 'idle');
+  assert.ok(Math.hypot(u.x - home.x, u.z - home.z) < 4, 'back on the line');
+  u.hp = 15;
+  sim.orderMove([u.id], -25, 6);
+  run(sim, 1);
+  assert.notEqual(u.order.type, 'retreat', 'a direct order wins');
+  sim.setRule('A', 0);
+  const v = sim.spawn('saboteur', 'A', -25, 0);
+  v.hp = 5;
+  run(sim, 1);
+  assert.equal(v.order.type, 'idle', 'no rule, no retreat');
+});
+
+test('a Spinner nearby hauls the hurt out on a thread, unless they are too heavy', async () => {
+  const sim = await battle();
+  for (const u of sim.army('A').filter((v) => v.type === 'spinner')) sim.damage(u, 1e4);
+  sim.setRule('A', 0.3);
+  sim.spawn('spinner', 'A', -24, 2);
+  const u = sim.spawn('saboteur', 'A', -25, -2), big = sim.spawn('breaker', 'A', -25, 5);
+  u.hp = 10; big.hp = 40;
+  const from = Math.hypot(u.x - sim.teams.A.aid.x, u.z - sim.teams.A.aid.z);
+  let flew = false, heavy = false;
+  run(sim, 2, () => { flew ||= !!u.leap; heavy ||= !!big.leap; });
+  assert.ok(flew && !heavy);
+  assert.ok(from - Math.hypot(u.x - sim.teams.A.aid.x, u.z - sim.teams.A.aid.z) > 18);
+  assert.equal(big.order.type, 'retreat');
 });
 
 test('rocks block shots', async () => {

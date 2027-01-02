@@ -6,7 +6,7 @@ import { Command } from './command.js';
 import { Soldier } from './soldier.js';
 import { Hud, Tips } from './hud.js';
 import { Sound } from './audio.js';
-import { STEP, HEROES, UNITS, ALLY_PAY } from './data.js';
+import { RULES, START, STEP, HEROES, UNITS, ALLY_PAY } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -61,10 +61,12 @@ class Game {
     this.sim = new Sim({
       nav, seed: Math.floor(Math.random() * 1e9), ai: helped ? ['A', 'B'] : ['B'], pay: { A: helped ? ALLY_PAY : 1 },
     });
+    this.sim.setRule('A', RULES[1]);
     this.view.bind(this.sim);
     this.hud.reset(this.sim);
-    this.command.look(-28, 26);
+    this.command.look(START.rally.x - 7, START.rally.z + 6);
     this.command.groups = {};
+    this.command.unplan();
     this.clock = 0;
     this.alarm = undefined;
     this.paused = false;
@@ -120,9 +122,30 @@ class Game {
   train(type) {
     if (!this.playing) return;
     const no = this.sim.train('A', type);
-    if (no === 'scrap') this.say('Not enough scrap yet. Hold more points to earn it faster');
-    else if (no === 'cap') this.say('Your army is full');
-    else { this.sound.play('coin', { volume: 0.5 }); this.tips.did('train'); }
+    if (no) return this.refuse(no, type);
+    this.sound.play('coin', { volume: 0.5 });
+    this.tips.did('train');
+  }
+
+  /** Say why something can't be built or trained. */
+  refuse(why, type) {
+    const def = UNITS[type], name = (k) => UNITS[k].name.toLowerCase();
+    this.say({
+      scrap: `Not enough scrap. A ${name(type)} costs ${def.cost}`,
+      cap: 'Your army needs another depot before it can grow',
+      full: 'Your army is as big as it gets',
+      needs: `Build a ${def.needs && name(def.needs)} first`,
+      building: `Build a ${name(Object.keys(UNITS).find((k) => UNITS[k].building && UNITS[k].trains?.includes(type)) ?? 'hq')} first`,
+      workers: 'You need a worker to build that',
+      blocked: 'No room there. Buildings need clear ground all round',
+    }[why] ?? "You can't do that now");
+  }
+
+  /** Hold position, or take down the selected building. */
+  stop() {
+    const { sim, view, command } = this, b = command.building;
+    if (!b) return sim.orderStop([...view.selected]);
+    if (!sim.scrap(b.id)) this.say("Your headquarters stays where it is");
   }
 
   // ---- in and out of a soldier ----
@@ -189,6 +212,7 @@ class Game {
       }
     }
     // Once it's over, let the wreckage settle.
+    view.plan(this.command.ghost);
     view.frame(live || sim.winner ? dt : 0, live ? this.clock / STEP : 1, now / 1000);
     this.aim(dt);
     this.hud.update();
@@ -247,14 +271,15 @@ class Game {
     } else if (e.type === 'returned' && e.team === 'A' && this.role === 'commander') this.say(`${UNITS[e.unit].name} is back at base`);
     else if (e.type === 'hurt') {
       if (mine) { this.hud.pain(); sound.play('hurt', { volume: 0.5, gap: 0.25 }); }
-      if (e.id === sim.teams.A.hq.id && sim.time - (this.alarm ?? -99) > 20) {
+      const hit = e.team === 'A' && sim.units.get(e.id);
+      if (hit && (hit.def.building || hit.def.worker) && sim.time - (this.alarm ?? -99) > 20) {
         this.alarm = sim.time;
-        this.say('Your base is under attack');
+        this.say(hit.def.worker ? 'Your workers are under attack' : 'Your base is under attack');
         sound.play('downed', { volume: 0.8 });
       }
       if (e.by === inside && inside && e.team === 'B') sound.play('hit', { volume: 0.35 });
     } else if (e.type === 'died') {
-      sound.play(e.unit === 'hq' || e.unit === 'breaker' || e.unit === 'warden' ? 'big_kill' : 'kill', { at: e, volume: 0.8 });
+      sound.play(UNITS[e.unit].building || e.unit === 'breaker' || e.unit === 'warden' ? 'big_kill' : 'kill', { at: e, volume: 0.8 });
     } else if (e.type === 'captured') {
       this.say(e.team === 'A' ? `${e.name} is yours` : `The Censorate took ${e.name}`);
       sound.play(e.team === 'A' ? 'level_up' : 'downed', { volume: 0.6 });
@@ -262,6 +287,16 @@ class Game {
       this.say(e.team === 'B' ? 'A Censorate attack is on its way to your base' : 'Your commander is sending everyone at their base. Go with them');
       sound.play('boss', { volume: 0.6 });
     } else if (e.type === 'trained' && e.team === 'A') sound.play('confirm', { volume: 0.4 });
+    else if (e.type === 'haul') sound.play('dash', { at, volume: 0.6, rate: 1.5 });
+    else if (e.type === 'retreat' && e.team === 'A') {
+      if (!this.explained) this.say(`${UNITS[sim.units.get(e.id)?.type]?.name ?? 'Someone'} is hurt and heading for the aid post`);
+      this.explained = true;
+    } else if (e.type === 'built' && e.team === 'A') {
+      this.say(`${UNITS[e.unit].name} finished`);
+      sound.play('level_up', { at: this.role === 'hero' ? at : null, volume: 0.5 });
+    } else if (e.type === 'empty') this.say('A scrap heap has run out');
+    else if (e.type === 'scrapped') sound.play('impact', { at: e, volume: 0.6 });
+    else if (e.type === 'delivered' && e.team === 'A') sound.play('coin', { at, volume: 0.12, gap: 0.5 });
     else if (e.type === 'over') this.finish(e.winner);
   }
 
