@@ -1,6 +1,6 @@
 // Everything around the battlefield: numbers, buttons, the map.
 import { Story } from './missions/story.js';
-import { RULES, HABITS, HACK, DOCTRINES, UNITS, TEAMS, HALF, CAPTURE_TIME } from './data.js';
+import { RULES, HABITS, HACK, DOCTRINES, UNITS, TEAMS, HALF, CAPTURE_TIME, ITEMS, LOOT, BELT } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 const GREEN = '#22c55e', RED = '#ef4444', GREY = '#8d8aa8';
@@ -38,6 +38,13 @@ export class Hud {
     this.builds = TEAMS.A.builds.map((type, i) => option(type, i + 1, () => game.command.planFor(type)));
     $('trains').append(...this.trains.map((o) => o.b));
     $('builds').append(...this.builds.map((o) => o.b));
+    const belt = document.createElement('button');
+    belt.innerHTML = `<span>Conveyor belt <kbd>${TEAMS.A.builds.length + 1}</kbd></span><em>${BELT.price}/m</em>`;
+    belt.title = 'Ride it, and workers send scrap home on it';
+    belt.addEventListener('click', () => game.command.planBelt());
+    $('builds').append(this.belt = belt);
+    $('use-item').addEventListener('click', (e) => { e.currentTarget.blur(); game.sim.useItem(game.soldier.id); });
+    $('send-item').addEventListener('click', (e) => { e.currentTarget.blur(); game.sendLoot(game.soldier.id); });
     for (const name of ['train', 'build']) $(`tab-${name}`).addEventListener('click', () => this.tab(name));
     this.tab('train');
     this.habits = {};
@@ -226,6 +233,8 @@ export class Hud {
       if (note.textContent !== label) note.textContent = label;
     }
 
+    this.belt.classList.toggle('on', this.game.command.plan === 'belt');
+
     const squad = [...view.selected].map((id) => sim.units.get(id)).filter(Boolean);
     const one = this.game.command.building;
     const kinds = {};
@@ -255,6 +264,11 @@ export class Hud {
 
     const u = this.game.soldier.unit;
     if (!u) this.kitFor = null;
+    $('pouch').hidden = !u?.item;
+    if (u?.item) {
+      text('item-name', `${ITEMS[u.item].name}: ${ITEMS[u.item].tip.toLowerCase()}`);
+      text('courier-price', LOOT.courier);
+    }
     const look = u && this.game.soldier.gaze();
     $('swap').hidden = !look;
     if (look) text('swap-name', look.def.name);
@@ -318,6 +332,13 @@ export class Hud {
     const { sim, view, command } = this.game, g = this.map, n = 200, k = n / (HALF * 2);
     const X = (v) => (v + HALF) * k;
     g.clearRect(0, 0, n, n);
+    g.fillStyle = '#7d64b8';
+    for (const p of sim.plateaus) g.fillRect(X(p.x - p.w / 2), X(p.z - p.d / 2), p.w * k, p.d * k);
+    for (const b of sim.belts) {
+      g.strokeStyle = paint(b.team); g.lineWidth = 2;
+      g.beginPath(); g.moveTo(X(b.x1), X(b.z1)); g.lineTo(X(b.x2), X(b.z2)); g.stroke();
+    }
+    for (const l of sim.loot) { g.fillStyle = '#fff'; g.fillRect(X(l.x) - 1.5, X(l.z) - 1.5, 3, 3); }
     g.fillStyle = '#5a4a86';
     for (const o of sim.obstacles) g.fillRect(X(o.x - o.w / 2), X(o.z - o.d / 2), o.w * k, o.d * k);
     g.fillStyle = '#f9a23c';

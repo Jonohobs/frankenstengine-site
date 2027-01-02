@@ -139,6 +139,7 @@ export const UNITS = {
     name: 'Warden', role: 'Heavy', team: 'B', hp: 320, speed: 3.2, radius: 1.3, height: 2.6,
     range: 15, damage: 26, cooldown: 1.5, accuracy: 0.8, splash: 2.2, cost: 170, trainTime: 12, supply: 2,
   },
+  courier: { name: 'Courier', role: 'Carries loot', courier: true, hp: 60, speed: 9, radius: 0.45, height: 1.6, range: 0, damage: 0, cooldown: 1, accuracy: 0 },
   // Buildings. buildTime is for one worker; more hands make it quicker.
   hq: {
     name: 'Headquarters', role: 'Trains workers, takes in scrap', building: true, hp: 4500, speed: 0, radius: 4, height: 4,
@@ -239,6 +240,47 @@ export const POINTS = [
 ];
 
 // Scrap heaps. Two by each base, and richer ones further out worth a depot and a guard.
+// Loot. Heroes and heavies always drop something; others now and then. Heroes pick it up by walking over it.
+export const LOOT = { chance: 0.2, reach: 1.9, stays: 60, courier: 20 };
+export const ITEMS = {
+  medkit: { name: 'Repair kit', tip: 'Heal 150', heal: 150, color: 0x4ade80 },
+  cell: { name: 'Charge cell', tip: 'Ultimate ready at once', color: 0xfbbf24 },
+  plating: { name: 'Plating', tip: 'For 10 seconds, hit harder and take half damage', time: 10, color: 0x60a5fa },
+};
+
+// Conveyor belts: ride them, and workers send scrap home on them. A hero standing on an enemy belt turns it round.
+export const BELT = { speed: 6, price: 1.5, min: 5, max: 40, width: 1.1, hp: 150, reach: 9, drop: 8 };
+
+// High ground: a flat top with one ramp up. From above you see and shoot further; from below you often miss.
+export const HIGH = { height: 3, ramp: 8, width: 6, reach: 4, uphill: 0.7 };
+const mirrorRamp = { '+x': '-x', '-x': '+x', '+z': '-z', '-z': '+z' };
+export const PLATEAUS = [
+  { x: -22, z: -40, w: 10, d: 10, ramp: '-z' },
+  { x: -52, z: -10, w: 10, d: 10, ramp: '-z' },
+].flatMap((p) => [p, { ...p, x: -p.x, z: -p.z, ramp: mirrorRamp[p.ramp] }]);
+
+/** The ramp as a rectangle, and which way is down it. */
+export function rampOf(p) {
+  const [sign, axis] = p.ramp, s = sign === '+' ? 1 : -1;
+  const out = (axis === 'x' ? p.w : p.d) / 2 + HIGH.ramp / 2;
+  return axis === 'x'
+    ? { x: p.x + s * out, z: p.z, w: HIGH.ramp, d: HIGH.width, axis, s }
+    : { x: p.x, z: p.z + s * out, w: HIGH.width, d: HIGH.ramp, axis, s };
+}
+
+/** How high the ground is here. */
+export function heightAt(plateaus, x, z) {
+  for (const p of plateaus) {
+    if (Math.abs(x - p.x) <= p.w / 2 && Math.abs(z - p.z) <= p.d / 2) return HIGH.height;
+    const r = rampOf(p);
+    if (Math.abs(x - r.x) <= r.w / 2 && Math.abs(z - r.z) <= r.d / 2) {
+      const along = ((r.axis === 'x' ? x - r.x : z - r.z) * r.s) / HIGH.ramp; // -0.5 at the top, 0.5 at the foot
+      return HIGH.height * (0.5 - along);
+    }
+  }
+  return 0;
+}
+
 export const HEAPS = mirror([
   { x: -56, z: 35, scrap: 1100 },
   { x: -35, z: 56, scrap: 1100 },
@@ -260,4 +302,4 @@ export const BUILDINGS = [
 ];
 
 // The standard battle. A campaign mission passes its own level instead (see missions/).
-export const SKIRMISH = { obstacles: OBSTACLES, points: POINTS, buildings: BUILDINGS, heaps: HEAPS, barrels: BARRELS };
+export const SKIRMISH = { obstacles: OBSTACLES, points: POINTS, buildings: BUILDINGS, heaps: HEAPS, barrels: BARRELS, plateaus: PLATEAUS };

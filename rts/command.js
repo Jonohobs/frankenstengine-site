@@ -1,5 +1,5 @@
 // The overhead half: camera, selecting and giving orders.
-import { HALF, HEAP_RADIUS, TEAMS, UNITS } from './data.js';
+import { HALF, HEAP_RADIUS, TEAMS, UNITS, BELT } from './data.js';
 
 const PITCH = 0.98; // radians below the horizon
 
@@ -99,7 +99,25 @@ export class Command {
     this.game.say(this.game.touch ? `Tap clear ground for the ${def.name.toLowerCase()}` : `Click clear ground for the ${def.name.toLowerCase()}. Right-click to cancel`);
   }
 
-  unplan() { this.plan = null; }
+  /** Two clicks lay a belt: where it starts, then where it goes. */
+  planBelt() {
+    if (!this.live) return;
+    if (this.plan === 'belt') return this.unplan();
+    this.plan = 'belt';
+    this.from = null;
+    this.game.say(`${this.game.touch ? 'Tap' : 'Click'} where the belt starts, then where it goes. ${BELT.price} scrap a metre`);
+  }
+
+  beltPoint(p) {
+    const { game } = this;
+    if (!this.from) { this.from = p; game.view.ping(p.x, p.z, false); return; }
+    const b = game.sim.lay('A', this.from, p);
+    if (typeof b === 'string') { game.refuse(b, 'belt'); if (b === 'scrap') this.unplan(); return; }
+    game.sound.play('confirm', { volume: 0.6 });
+    this.unplan();
+  }
+
+  unplan() { this.plan = null; this.from = null; }
 
   /** Choose where the hurt go. */
   planAid() {
@@ -114,6 +132,10 @@ export class Command {
     if (!this.plan || this.plan === 'aid' || !this.live || !this.mouse || this.game.touch) return null;
     const p = this.game.view.toGround(this.mouse.x, this.mouse.y);
     if (!p) return null;
+    if (this.plan === 'belt') {
+      const len = this.from ? Math.hypot(p.x - this.from.x, p.z - this.from.z) : BELT.min;
+      return { type: 'belt', from: this.from, x: p.x, z: p.z, ok: len >= BELT.min && len <= BELT.max };
+    }
     const x = Math.round(p.x), z = Math.round(p.z);
     return { type: this.plan, x, z, ok: !this.game.sim.fits('A', this.plan, x, z) };
   }
@@ -121,6 +143,7 @@ export class Command {
   build(sx, sy, more) {
     const { game } = this, type = this.plan, p = game.view.toGround(sx, sy);
     if (!p) return;
+    if (type === 'belt') return this.beltPoint(p);
     if (type === 'aid') {
       game.sim.setRule('A', undefined, p);
       game.view.ping(p.x, p.z, false);
@@ -325,7 +348,7 @@ export class Command {
     const digit = /^Digit([1-9])$/.exec(e.code)?.[1];
     if (digit && game.hud.showing === 'build') {
       const type = TEAMS.A.builds[digit - 1];
-      if (type) this.planFor(type);
+      if (type) this.planFor(type); else if (Number(digit) === TEAMS.A.builds.length + 1) this.planBelt();
     } else if (digit && e.shiftKey) {
       this.groups[digit] = [...this.selected];
       game.say(`Squad ${digit} saved`);

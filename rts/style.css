@@ -257,3 +257,8 @@ body.mission #sound{margin-left:auto}
 #ammo{position:absolute;right:1.8rem;bottom:10rem;font:italic 700 2.2rem 'Orbitron',sans-serif;text-shadow:0 1px 5px #000}
 @media (max-width:700px){#vitals meter{width:120px}#vitals p{font-size:1.5rem}#ammo{right:.8rem;bottom:6.5rem;font-size:1.4rem}}
 #practice{position:absolute;right:1.6rem;top:4rem;pointer-events:auto;font-size:.75rem;opacity:.85}
+
+#pouch{position:absolute;left:50%;transform:translateX(-50%);bottom:12rem;display:flex;gap:.5rem;align-items:center;pointer-events:auto;white-space:nowrap;background:#14102ae6;border:1px solid var(--accent);border-radius:8px;padding:.35rem .6rem;font-size:.85rem}
+#pouch[hidden]{display:none}
+#pouch button{font-size:.75rem;padding:.25em .6em}
+body.touch #pouch{bottom:auto;top:7rem;flex-wrap:wrap;justify-content:center;white-space:normal;width:max-content;max-width:90vw}

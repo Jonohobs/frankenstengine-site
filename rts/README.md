@@ -38,6 +38,10 @@ Workers carry scrap from finite heaps to the nearest headquarters or depot. Hold
 
 `setRule(team, share, spot)` is a standing order: units below that share of health leave for the aid post and return once mended. A Spinner within reach hauls lighter ones out on a thread. A direct order overrules it.
 
+## Loot, belts and high ground
+
+Fallen heroes and heavies drop an item (`ITEMS`); a hero picks it up by walking over it, uses it, or pays a courier to run it to a comrade. `lay` puts down a conveyor belt that carries walkers, scrap and loot; explosions wreck it and an enemy hero can turn it round. `PLATEAUS` are flat tops with one ramp: `heightAt` gives the ground height, which the navmesh, line of sight and drawing all use.
+
 ## Changing the parts
 
 `tools/` rebuilds `vendor/` and `assets/` from published npm packages at pinned versions: `cd rts/tools && npm ci && npm run vendor && npm run assets` (the sounds need ffmpeg). Sources and licences are in `credits.html`.

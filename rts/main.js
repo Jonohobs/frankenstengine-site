@@ -6,7 +6,7 @@ import { Command } from './command.js';
 import { Soldier } from './soldier.js';
 import { Hud, Tips } from './hud.js';
 import { Sound } from './audio.js';
-import { RULES, START, HACK, STEP, HEROES, UNITS, ALLY_PAY, TEAMS, SKIRMISH, POINT_INCOME, PERKS } from './data.js';
+import { RULES, START, HACK, STEP, HEROES, UNITS, ALLY_PAY, TEAMS, SKIRMISH, POINT_INCOME, PERKS, ITEMS, LOOT, BELT } from './data.js';
 import { MISSIONS } from './missions/index.js';
 import { addMissionModels } from './missions/models.js';
 
@@ -151,9 +151,9 @@ class Game {
 
   /** Say why something can't be built or trained. */
   refuse(why, type) {
-    const def = UNITS[type], name = (k) => UNITS[k].name.toLowerCase();
+    const def = UNITS[type] ?? {}, name = (k) => (UNITS[k]?.name ?? k).toLowerCase();
     this.say({
-      scrap: `Not enough scrap. A ${name(type)} costs ${def.cost}`,
+      scrap: def.cost ? `Not enough scrap. A ${name(type)} costs ${def.cost}` : 'Not enough scrap',
       cap: 'Your army needs another depot before it can grow',
       full: 'Your army is as big as it gets',
       needs: `Build a ${def.needs && name(def.needs)} first`,
@@ -162,7 +162,19 @@ class Game {
       intel: 'Break all four of their codes first',
       none: 'They have no shields to trip',
       blocked: 'No room there. Buildings need clear ground all round',
+      length: `A belt is ${BELT.min} to ${BELT.max} metres long`,
+      flat: 'A belt needs flat, open ground all the way',
     }[why] ?? "You can't do that now");
+  }
+
+  /** Send what this one is carrying to a comrade. */
+  sendLoot(id) {
+    const no = this.sim.send(id);
+    if (!no) return this.sound.play('confirm', { volume: 0.6 });
+    this.say({
+      nothing: 'Nothing to send', nobody: 'No hero has room for it', nodepot: 'No depot to call a courier from',
+      coming: 'A courier is already on the way', scrap: `A courier costs ${LOOT.courier} scrap`,
+    }[no]);
   }
 
   /** Use everything the listening post found to knock their shields out. */
@@ -361,6 +373,11 @@ class Game {
       sound.play('coin', { at, volume: mine ? 0.5 : 0.12, gap: 0.5 });
       if (mine) this.say('Scrap delivered');
     }
+    else if (e.type === 'picked' && mine) { this.say(`${ITEMS[e.item].name}: ${ITEMS[e.item].tip.toLowerCase()}. Z to use, B to send it on`); sound.play('coin', { volume: 0.8 }); }
+    else if (e.type === 'used' && mine) sound.play('level_up', { volume: 0.6, rate: 1.4 });
+    else if (e.type === 'parcel' && e.team === 'A') { this.say(`${sim.units.get(e.id)?.def.name} got the ${ITEMS[e.item].name.toLowerCase()}`); sound.play('level_up', { volume: 0.5 }); }
+    else if (e.type === 'broke') { this.say(e.team === 'A' ? 'One of your belts is wrecked' : 'Their belt is wrecked'); sound.play('impact', { volume: 0.6 }); }
+    else if (e.type === 'turned') { this.say(e.team === 'A' ? 'Belt turned: it runs your way now' : 'They turned one of your belts around'); sound.play('ui', { volume: 0.7, rate: 0.7 }); }
     else if (e.type === 'over') this.finish(e.winner);
   }
 
