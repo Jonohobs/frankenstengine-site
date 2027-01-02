@@ -6,7 +6,7 @@ import { Command } from './command.js';
 import { Soldier } from './soldier.js';
 import { Hud, Tips } from './hud.js';
 import { Sound } from './audio.js';
-import { RULES, START, HACK, STEP, HEROES, UNITS, ALLY_PAY } from './data.js';
+import { RULES, START, HACK, STEP, HEROES, UNITS, ALLY_PAY, TEAMS } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -63,6 +63,8 @@ class Game {
       nav, seed: Math.floor(Math.random() * 1e9), ai: helped ? ['A', 'B'] : ['B'], pay: { A: helped ? ALLY_PAY : 1 },
     });
     this.sim.setRule('A', RULES[1]);
+    // Your soldiers march by themselves unless you say otherwise.
+    for (const type of TEAMS.A.trains) if (!UNITS[type].worker) this.sim.setHabit('A', type, { idle: 'march' });
     for (const [type, habit] of Object.entries(this.hud.habits)) if (this.sim.kinds('A').includes(type)) this.sim.setHabit('A', type, habit);
     this.view.bind(this.sim);
     this.hud.reset(this.sim);
