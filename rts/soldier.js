@@ -120,7 +120,16 @@ export class Soldier {
     if (!this.guns[u.type]) {
       const g = new T.Group();
       const heavy = u.type === 'breaker';
-      if (u.def.hands.reach) { // a machine-breaker's blade
+      if (u.def.worker) { // workers carry a hammer, not a weapon
+        const wood = new T.Mesh(new T.BoxGeometry(0.045, 0.045, 0.55), toon(0x8a5a34));
+        const head = new T.Mesh(new T.BoxGeometry(0.2, 0.11, 0.11), toon(0x94a3b8));
+        wood.position.z = -0.2; head.position.z = -0.48;
+        const hammer = new T.Group();
+        hammer.add(wood, head);
+        hammer.position.set(0.3, -0.27, -0.42);
+        hammer.rotation.set(0.7, 0.2, 0);
+        g.add(hammer);
+      } else if (u.def.hands.reach) { // a machine-breaker's blade
         const steel = new T.Mesh(new T.BoxGeometry(0.035, 0.09, 0.85), toon(0xcbd5e1));
         const edge = new T.Mesh(new T.BoxGeometry(0.02, 0.02, 0.85), toon(0xf97316, { emissive: 0xf97316 }));
         const grip = new T.Mesh(new T.BoxGeometry(0.05, 0.05, 0.22), toon(0x2b2740));
