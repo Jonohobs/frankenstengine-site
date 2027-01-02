@@ -1,6 +1,6 @@
 // Every number that shapes the battle lives here.
 
-export const HEROES = { A: ['luddite', 'spinner', 'architect'], B: ['editor'] };
+export const HEROES = { A: ['luddite', 'spinner', 'architect', 'larper'], B: ['editor'] };
 // When the computer commands your side, it earns less: the hero is meant to make the difference.
 export const ALLY_PAY = 0.6;
 // Seconds out of the fight after falling. It grows as the battle goes on, so late losses decide things.
@@ -36,8 +36,8 @@ export const MAX_SUPPLY = 36;
 // A: the Luddites (you). B: the Censorate (the machines).
 // income: what trickles in with no workers at all, so nobody is ever completely stuck.
 export const TEAMS = {
-  A: { name: 'Luddites', startScrap: 150, income: 0.6, worker: 'scavenger', workers: 4, guards: 4, trains: ['scavenger', 'saboteur', 'breaker'], builds: ['workshop', 'depot', 'turret', 'foundry', 'uplink', 'reactor', 'projector'] },
-  B: { name: 'Censorate', startScrap: 250, income: 2, worker: 'hauler', workers: 5, guards: 6, trains: ['hauler', 'sentry', 'stalker', 'warden'], builds: ['workshop', 'depot', 'turret', 'foundry', 'uplink', 'reactor', 'projector'] },
+  A: { name: 'Luddites', startScrap: 150, income: 0.6, worker: 'scavenger', workers: 4, guards: 4, trains: ['scavenger', 'saboteur', 'breaker'], builds: ['workshop', 'depot', 'turret', 'foundry', 'uplink', 'reactor', 'projector', 'wall'] },
+  B: { name: 'Censorate', startScrap: 250, income: 2, worker: 'hauler', workers: 5, guards: 6, trains: ['hauler', 'sentry', 'stalker', 'warden'], builds: ['workshop', 'depot', 'turret', 'foundry', 'uplink', 'reactor', 'projector', 'wall'] },
 };
 export const POINT_INCOME = 0.8;
 export const CAPTURE_TIME = 5;
@@ -103,6 +103,18 @@ export const UNITS = {
       ult: { name: 'Overclock', kind: 'rally', radius: 14, time: 8, tip: 'For 8 seconds your side nearby hits harder and shrugs off half the damage' },
     },
   },
+  larper: {
+    name: 'The Larper', role: 'Bard', team: 'A', hero: true, hp: 250, speed: 6, radius: 0.55, height: 2, eye: 1.75,
+    range: 17, damage: 12, cooldown: 0.5, accuracy: 0.75,
+    blurb: 'An AI voice bard. Sings your side along and fills the field with people who are not there.',
+    hands: { damage: 22, cooldown: 0.24, mag: 20, reload: 1.4, spread: 0.014, fov: 80, scopeFov: 40 },
+    abilities: {
+      move: { name: 'Sidestep', kind: 'phase', cooldown: 6, reach: 8, speed: 45, arc: 0, tip: 'Blink the way you are moving' },
+      power: { name: 'War song', kind: 'song', cooldown: 14, radius: 12, time: 6, tip: 'Your side nearby moves much faster' },
+      alt: { name: 'False voice', kind: 'lure', cooldown: 10, reach: 28, radius: 9, time: 3, tip: 'Throw a voice: machines near it walk over to look' },
+      ult: { name: 'Troupe', kind: 'decoys', radius: 12, time: 12, tip: 'Six phantom soldiers march out. They look real and do no harm' },
+    },
+  },
   editor: {
     name: 'The Editor', role: 'Overseer', team: 'B', hero: true, hp: 800, speed: 5, radius: 1, height: 2.9, eye: 2.4,
     range: 18, damage: 22, cooldown: 0.5, accuracy: 0.75,
@@ -139,6 +151,10 @@ export const UNITS = {
   depot: {
     name: 'Depot', role: '+8 army, takes in scrap', building: true, hp: 600, speed: 0, radius: 1.9, height: 2.2, range: 0,
     cost: 80, buildTime: 10, feeds: 8, dropoff: true,
+  },
+  wall: {
+    name: 'Barricade', role: 'Cover. Your shots pass it, theirs stop', building: true, hp: 600, speed: 0, radius: 1.4, height: 2, range: 0,
+    damage: 0, cooldown: 1, accuracy: 0, cost: 30, buildTime: 4,
   },
   turret: {
     name: 'Turret', role: 'Guards the area', building: true, hp: 850, speed: 0, radius: 1, height: 2,
@@ -201,12 +217,21 @@ export const OBSTACLES = mirror([
   { x: -4.5, z: 4.5, w: 2.4, d: 2.4, h: 2.2, kind: 'crates' },
 ]);
 
+// What holding a point gives, on top of the scrap.
+export const PERKS = {
+  charge: 'your ultimates charge twice as fast',
+  power: 'your whole side hits 10% harder',
+  heal: 'your units standing there are patched up',
+};
+export const HASTE = 1.35; // how much quicker the Larper's song makes you
+export const HACK_WALL = 3; // seconds a hero stands by an enemy barricade to turn it
+
 export const POINTS = [
-  { x: 0, z: 0, name: 'Centre' },
-  { x: -25, z: 0, name: 'West ridge' },
-  { x: 25, z: 0, name: 'East ridge' },
-  { x: -4, z: 28, name: 'South yard' },
-  { x: 4, z: -28, name: 'North yard' },
+  { x: 0, z: 0, name: 'Centre', perk: 'charge' },
+  { x: -25, z: 0, name: 'West ridge', perk: 'power' },
+  { x: 25, z: 0, name: 'East ridge', perk: 'power' },
+  { x: -4, z: 28, name: 'South yard', perk: 'heal' },
+  { x: 4, z: -28, name: 'North yard', perk: 'heal' },
 ];
 
 // Scrap heaps. Two by each base, and richer ones further out worth a depot and a guard.

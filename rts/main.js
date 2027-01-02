@@ -6,7 +6,7 @@ import { Command } from './command.js';
 import { Soldier } from './soldier.js';
 import { Hud, Tips } from './hud.js';
 import { Sound } from './audio.js';
-import { RULES, START, HACK, STEP, HEROES, UNITS, ALLY_PAY, TEAMS , POINT_INCOME } from './data.js';
+import { RULES, START, HACK, STEP, HEROES, UNITS, ALLY_PAY, TEAMS , POINT_INCOME, PERKS } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -285,9 +285,10 @@ class Game {
     } else if (e.type === 'blast') sound.play('impact', { at: e.at, volume: 0.6 });
     else if (e.type === 'swing') sound.play('dash', { at: mine ? null : at, volume: 0.35, rate: 1.4 });
     else if (e.type === 'warn') sound.play('boss', { at: mine ? null : e.at, volume: 0.8, rate: 1.6 });
+    else if (e.type === 'hacked') { this.say(e.team === 'A' ? 'Barricade hacked: it covers your side now' : 'They hacked one of your barricades'); sound.play('ui', { volume: 0.7, rate: 0.7 }); }
     else if (e.type === 'fizzle') { if (mine) this.say('Your ultimate was interrupted'); }
     else if (e.type === 'ability') {
-      const name = { mend: 'level_up', rally: 'level_up', blast: 'impact', yank: 'dash', jam: 'boss', web: 'dash', thread: 'dash', heal: 'level_up', redact: 'downed' }[e.kind] ?? 'dash';
+      const name = { song: 'level_up', lure: 'ui', decoys: 'dash', mend: 'level_up', rally: 'level_up', blast: 'impact', yank: 'dash', jam: 'boss', web: 'dash', thread: 'dash', heal: 'level_up', redact: 'downed' }[e.kind] ?? 'dash';
       sound.play(name, { at: mine ? null : at, volume: 0.7, rate: e.kind === 'thread' ? 1.5 : 1 });
     } else if (e.type === 'returned' && e.team === 'A' && this.role === 'commander') this.say(`${UNITS[e.unit].name} is back at base`);
     else if (e.type === 'hurt') {
@@ -302,7 +303,8 @@ class Game {
     } else if (e.type === 'died') {
       sound.play(UNITS[e.unit].building || e.unit === 'breaker' || e.unit === 'warden' ? 'big_kill' : 'kill', { at: e, volume: 0.8 });
     } else if (e.type === 'captured') {
-      this.say(e.team === 'A' ? `${e.name} is yours: +${POINT_INCOME} scrap a second, and faster hacking` : `The Censorate took ${e.name}`);
+      const gain = PERKS[sim.points[e.point].perk];
+      this.say(e.team === 'A' ? `${e.name} is yours: ${gain}, and +${POINT_INCOME} scrap a second` : `The Censorate took ${e.name}`);
       sound.play(e.team === 'A' ? 'level_up' : 'downed', { volume: 0.6 });
     } else if (e.type === 'wave') {
       this.say(e.team === 'B' ? 'A Censorate attack is on its way to your base' : 'Your commander is sending everyone at their base. Go with them');
