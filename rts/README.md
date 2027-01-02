@@ -28,6 +28,10 @@ The sim knows two roles, and a person or the computer can fill either one:
 
 Every call names its team or unit, and several pilots can be in one battle. Online play would mean running the sim on a host and sending these calls to it. That isn't built yet.
 
+## Campaign missions
+
+A mission is a file in `missions/` that exports a title, a hero and a `level`: its own obstacles, buildings and extra unit kinds, plus a `mission(sim)` script that places the units, sets objectives and dialogue, and ends the battle with `sim.end(team)`. Add it to `missions/index.js` and it appears on the menu. `mission.js` has the shared pieces; `dead-air.js` is the example. The sim runs missions headless, so they can be tested without a browser.
+
 ## Changing the parts
 
 `tools/` rebuilds `vendor/` and `assets/` from published npm packages at pinned versions: `cd rts/tools && npm ci && npm run vendor && npm run assets` (the sounds need ffmpeg). Sources and licences are in `credits.html`.

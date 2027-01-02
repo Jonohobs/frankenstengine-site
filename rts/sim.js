@@ -6,7 +6,7 @@
 // Any number of pilots can be in at once, and every call names its team or unit,
 // so a networked game only has to carry these calls.
 import {
-  UNITS, TEAMS, POINTS, BUILDINGS, OBSTACLES, UNIT_CAP, POINT_INCOME, CAPTURE_TIME, CAPTURE_RADIUS, HALF, STEP,
+  UNITS, TEAMS, SKIRMISH, UNIT_CAP, POINT_INCOME, CAPTURE_TIME, CAPTURE_RADIUS, HALF, STEP,
   HEROES, HERO_RETURN,
 } from './data.js';
 
@@ -72,8 +72,10 @@ export function formation(n, spacing) {
 }
 
 export class Sim {
-  constructor({ nav, seed = 1, ai = ['B'], pay = {} }) {
+  constructor({ nav, seed = 1, ai = ['B'], pay = {}, level = SKIRMISH }) {
     this.nav = nav;
+    this.level = level;
+    this.obstacles = level.obstacles;
     this.pay = { A: 1, B: 1, ...pay }; // income multipliers, for handicaps
     this.random = rng(seed);
     this.time = 0;
@@ -85,15 +87,22 @@ export class Sim {
     this.pilots = new Map(); // unit id -> { ammo, reload }
     this.fallen = []; // heroes waiting to come back
     this.fields = []; // healing circles
-    this.points = POINTS.map((p, id) => ({ ...p, id, owner: null, claim: null, progress: 0 }));
+    this.points = level.points.map((p, id) => ({ ...p, id, owner: null, claim: null, progress: 0 }));
     this.teams = {};
     for (const [key, t] of Object.entries(TEAMS)) {
       this.teams[key] = { scrap: t.startScrap, income: 0, queue: [], rally: null, hq: null, lost: 0, killed: 0 };
     }
-    for (const b of BUILDINGS) {
+    for (const b of level.buildings) {
       const u = this.spawn(b.type, b.team, b.x, b.z);
       if (b.type === 'hq') this.teams[b.team].hq = u;
     }
+    this.ais = ai.map((team) => new Commander(this, team));
+    if (level.mission) this.mission = level.mission(this); // brings its own units and its own ending
+    else this.muster();
+  }
+
+  /** Starting armies for the standard battle. */
+  muster() {
     for (const team of ['A', 'B']) {
       const s = team === 'A' ? 1 : -1;
       this.teams[team].rally = { x: -28 * s, z: 27 * s };
@@ -102,14 +111,19 @@ export class Sim {
     }
     HEROES.A.forEach((type, i) => this.spawn(type, 'A', -31.5 + i * 2.2, 18.5 + i * 2.2));
     HEROES.B.forEach((type) => this.spawn(type, 'B', 31.5, -21));
-    this.ais = ai.map((team) => new Commander(this, team));
+  }
+
+  end(winner) {
+    if (this.winner) return;
+    this.winner = winner;
+    this.emit('over', { winner });
   }
 
   emit(type, data) { this.events.push({ type, ...data }); }
   drain() { const e = this.events; this.events = []; return e; }
 
   spawn(type, team, x, z) {
-    const def = UNITS[type];
+    const def = this.level.kinds?.[type] ?? UNITS[type];
     const u = {
       id: this.nextId++, type, def, team, x, z, hp: def.hp, yaw: team === 'A' ? 2.3 : -0.8, vx: 0, vz: 0,
       order: { type: 'idle' }, guard: { x, z }, target: null, cooldown: this.random() * 0.4,
@@ -172,9 +186,9 @@ export class Sim {
     for (const u of this.movable(ids)) { u.order = { type: 'attack', id: targetId }; u.target = targetId; }
   }
 
-  orderFollow(ids, leaderId) {
+  orderFollow(ids, leaderId, spacing = 2.2) {
     this.movable(ids).filter((u) => u.id !== leaderId).forEach((u, i) => {
-      const s = formation(ids.length + 1, 2.2)[i + 1] ?? { x: 0, z: 0 };
+      const s = formation(ids.length + 1, spacing)[i + 1] ?? { x: 0, z: 0 };
       u.order = { type: 'follow', id: leaderId, dx: s.x, dz: s.z };
     });
   }
@@ -242,7 +256,7 @@ export class Sim {
   /** What a ray from a team's side runs into first: { at, unit }. */
   trace(team, origin, dir, reach = 120) {
     let best = reach, unit = null;
-    for (const o of OBSTACLES) { const t = rayBox(origin, dir, o, best); if (t !== null) best = t; }
+    for (const o of this.obstacles) { const t = rayBox(origin, dir, o, best); if (t !== null) best = t; }
     if (dir.y < 0) best = Math.min(best, -origin.y / dir.y);
     for (const e of this.units.values()) {
       if (e.team === team) continue;
@@ -306,7 +320,7 @@ export class Sim {
       if (a.kind !== 'thread') { // along the ground: stop at the first rock
         const from = { x: u.x, y: 1.2, z: u.z }, dir = { x: (at.x - u.x) / (d * k), y: 0, z: (at.z - u.z) / (d * k) };
         let far = d * k;
-        for (const o of OBSTACLES) { const t = rayBox(from, dir, o, far); if (t !== null) far = Math.max(0, t - 1); }
+        for (const o of this.obstacles) { const t = rayBox(from, dir, o, far); if (t !== null) far = Math.max(0, t - 1); }
         to = { x: u.x + dir.x * far, z: u.z + dir.z * far };
       }
       to = this.nav.closest(clamp(to.x), clamp(to.z));
@@ -373,7 +387,7 @@ export class Sim {
     if (this.winner) return;
     this.time += dt;
     this.tick++;
-    this.economy(dt);
+    if (this.mission) this.mission.update(dt); else this.economy(dt);
     this.capture(dt);
     this.mend(dt);
     for (const u of this.units.values()) this.think(u, dt);
@@ -405,7 +419,9 @@ export class Sim {
     this.fallen = this.fallen.filter((h) => {
       if (this.time < h.at) return true;
       const s = h.team === 'A' ? 1 : -1, hq = this.teams[h.team].hq;
-      const u = this.spawn(h.type, h.team, hq.x + 5.5 * s, hq.z - 5.5 * s);
+      const at = this.mission ? this.mission.wayBack(h) : { x: hq.x + 5.5 * s, z: hq.z - 5.5 * s };
+      if (!at) return false;
+      const u = this.spawn(h.type, h.team, at.x, at.z);
       this.emit('returned', { id: u.id, team: h.team, unit: h.type });
       return false;
     });
@@ -434,7 +450,7 @@ export class Sim {
 
   think(u, dt) {
     u.cooldown = Math.max(0, u.cooldown - dt);
-    if (this.time - u.hurtAt > 4 && u.hp < u.def.hp && !u.def.building && dist(u, this.teams[u.team].hq) < 13) {
+    if (this.time - u.hurtAt > 4 && u.hp < u.def.hp && !u.def.building && this.teams[u.team].hq && dist(u, this.teams[u.team].hq) < 13) {
       u.hp = Math.min(u.def.hp, u.hp + 5 * dt);
     }
     const p = this.pilots.get(u.id);
@@ -483,6 +499,7 @@ export class Sim {
     if (o.type === 'follow') {
       const lead = this.units.get(o.id);
       if (!lead) { u.order = { type: 'idle' }; u.guard = { x: u.x, z: u.z }; return; }
+      if (this.time < u.asideUntil) return; // letting someone past
       const spot = { x: lead.x + o.dx, z: lead.z + o.dz };
       if (dist(u, spot) > 3) this.go(u, spot); else this.halt(u);
     } else {
@@ -521,7 +538,7 @@ export class Sim {
     if (d < 0.01) return true;
     const from = { x: a.x, y: 1.2, z: a.z };
     const dir = { x: (b.x - a.x) / d, y: 0, z: (b.z - a.z) / d };
-    return OBSTACLES.every((o) => rayBox(from, dir, o, d) === null);
+    return this.obstacles.every((o) => rayBox(from, dir, o, d) === null);
   }
 
   engage(u, t) {
@@ -572,12 +589,12 @@ export class Sim {
     if (u.hp > 0) return;
     this.units.delete(u.id);
     this.pilots.delete(u.id);
-    if (u.def.hero) this.fallen.push({ type: u.type, team: u.team, id: u.id, at: this.time + HERO_RETURN });
+    if (u.def.hero) this.fallen.push({ type: u.type, team: u.team, id: u.id, at: this.time + (this.level.heroReturn ?? HERO_RETURN), x: u.x, z: u.z });
     if (u.agent) this.nav.remove(u.agent);
     this.teams[u.team].lost++;
     this.teams[other(u.team)].killed++;
     this.emit('died', { id: u.id, team: u.team, unit: u.type, by: by?.id, x: u.x, z: u.z });
-    if (u.type === 'hq') { this.winner = other(u.team); this.emit('over', { winner: this.winner }); }
+    if (u.type === 'hq') this.end(other(u.team));
   }
 
   // ---- feet ----

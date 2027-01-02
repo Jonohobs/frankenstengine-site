@@ -2,7 +2,6 @@
 import * as T from './vendor/three.js';
 import { toon } from './view.js';
 import { rayBox } from './sim.js';
-import { OBSTACLES } from './data.js';
 
 export class Soldier {
   constructor(game) {
@@ -189,7 +188,7 @@ export class Soldier {
   rally() {
     const { game } = this, near = this.nearby();
     this.followers = !this.followers && near.length > 0;
-    if (this.followers) game.sim.orderFollow(near, this.id); else game.sim.orderStop(near);
+    if (this.followers) game.sim.orderFollow(near, this.id, game.mission ? 4.5 : 2.2); else game.sim.orderStop(near);
     game.say(!near.length ? 'No one close enough to follow' : this.followers ? `${near.length} following you` : 'Squad holding here');
   }
 
@@ -293,7 +292,7 @@ export class Soldier {
       const x = -d.x * far - Math.cos(this.yaw) * side, y = -d.y * far + 0.35 * size, z = -d.z * far + Math.sin(this.yaw) * side;
       const l = Math.hypot(x, y, z), dir = { x: x / l, y: y / l, z: z / l };
       let room = l;
-      for (const o of OBSTACLES) { const t = rayBox(pose, dir, o, room + 0.4); if (t !== null) room = Math.max(0.3, Math.min(room, t - 0.4)); }
+      for (const o of this.game.sim.obstacles) { const t = rayBox(pose, dir, o, room + 0.4); if (t !== null) room = Math.max(0.3, Math.min(room, t - 0.4)); }
       room *= this.back;
       pose.x += dir.x * room; pose.y = Math.max(0.3, pose.y + dir.y * room); pose.z += dir.z * room;
     }

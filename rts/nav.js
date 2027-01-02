@@ -1,10 +1,10 @@
 // Pathfinding and crowd movement, from Recast/Detour (the library behind most big engines' navmeshes).
 import { init, Crowd, NavMeshQuery, generateSoloNavMesh } from './vendor/recast.js';
-import { HALF, OBSTACLES, BUILDINGS, UNITS } from './data.js';
+import { HALF, SKIRMISH, UNITS } from './data.js';
 
 const REACH = { halfExtents: { x: 6, y: 0.5, z: 6 } };
 
-function geometry() {
+function geometry(level) {
   const positions = [];
   const indices = [];
   const quad = (a, b, c, d) => {
@@ -23,15 +23,15 @@ function geometry() {
   };
   const H = HALF;
   quad([-H, 0, -H], [-H, 0, H], [H, 0, H], [H, 0, -H]);
-  for (const o of OBSTACLES) box(o.x, o.z, o.w, o.d);
-  for (const b of BUILDINGS) { const r = UNITS[b.type].radius * 1.7; box(b.x, b.z, r, r); }
+  for (const o of level.obstacles) box(o.x, o.z, o.w, o.d);
+  for (const b of level.buildings) { const r = (level.kinds?.[b.type] ?? UNITS[b.type]).radius * 1.7; box(b.x, b.z, r, r); }
   return [positions, indices];
 }
 
-export async function createNav() {
+export async function createNav(level = SKIRMISH) {
   await init();
   const cs = 0.3;
-  const [positions, indices] = geometry();
+  const [positions, indices] = geometry(level);
   const { success, navMesh, error } = generateSoloNavMesh(positions, indices, {
     cs, ch: 0.2, walkableRadius: 3, walkableHeight: 10, walkableClimb: 1, minRegionArea: 40,
   });

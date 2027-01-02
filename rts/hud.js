@@ -1,5 +1,6 @@
 // Everything around the battlefield: numbers, buttons, the map.
-import { UNITS, TEAMS, UNIT_CAP, HALF, OBSTACLES, CAPTURE_TIME } from './data.js';
+import { Story } from './missions/story.js';
+import { UNITS, TEAMS, UNIT_CAP, HALF, CAPTURE_TIME } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 const GREEN = '#22c55e', RED = '#ef4444', GREY = '#8d8aa8';
@@ -9,6 +10,7 @@ export class Hud {
   constructor(game) {
     this.game = game;
     this.map = $('minimap').getContext('2d');
+    this.story = new Story();
     this.buttons = TEAMS.A.trains.map((type, i) => {
       const def = UNITS[type], b = document.createElement('button');
       b.innerHTML = `<span>${def.name} <kbd>${'RT'[i]}</kbd></span><small><span>${def.role}</span><em>${def.cost} scrap</em><span class="n"></span></small>`;
@@ -45,16 +47,18 @@ export class Hud {
   reset(sim) {
     $('points').replaceChildren(...sim.points.map((p) => { const li = document.createElement('li'); li.title = p.name; return li; }));
     this.faces = '';
+    this.story.reset(sim);
     $('notice').classList.remove('on');
   }
 
   update() {
     const { sim, view } = this.game, me = sim.teams.A;
+    this.story.update(sim);
     text('scrap', Math.floor(me.scrap));
     text('income', `+${me.income.toFixed(1)}/s`);
-    text('army', `${sim.recruits('A').length}/${UNIT_CAP}`);
+    text('army', sim.mission ? sim.recruits('A').length : `${sim.recruits('A').length}/${UNIT_CAP}`);
     text('clock', `${Math.floor(sim.time / 60)}:${String(Math.floor(sim.time % 60)).padStart(2, '0')}`);
-    for (const t of ['A', 'B']) $(`hq${t}`).value = Math.max(0, sim.teams[t].hq.hp / UNITS.hq.hp);
+    for (const t of ['A', 'B']) if (sim.teams[t].hq) $(`hq${t}`).value = Math.max(0, sim.teams[t].hq.hp / UNITS.hq.hp);
     [...$('points').children].forEach((li, i) => {
       const p = sim.points[i];
       li.className = p.owner ?? '';
@@ -119,9 +123,10 @@ export class Hud {
     const { sim, view, soldier } = this.game, u = soldier.unit, box = $('signs');
     box.hidden = !u;
     if (!u) return;
-    const marks = [...sim.points.map((p) => ({ x: p.x, z: p.z, y: 3, name: p.name, team: p.owner })),
+    const marks = sim.mission ? sim.mission.marks() : [...sim.points.map((p) => ({ x: p.x, z: p.z, y: 3, name: p.name, team: p.owner })),
       { ...sim.teams.B.hq, y: 5.5, name: 'Their base', team: 'B' }];
     while (box.children.length < marks.length) box.append(document.createElement('span'));
+    while (box.children.length > marks.length) box.lastChild.remove();
     const taken = [];
     marks.forEach((m, i) => {
       const el = box.children[i], at = view.toScreen(m.x, m.y, m.z), d = Math.hypot(m.x - u.x, m.z - u.z);
@@ -142,7 +147,7 @@ export class Hud {
     const X = (v) => (v + HALF) * k;
     g.clearRect(0, 0, n, n);
     g.fillStyle = '#5a4a86';
-    for (const o of OBSTACLES) g.fillRect(X(o.x - o.w / 2), X(o.z - o.d / 2), o.w * k, o.d * k);
+    for (const o of sim.obstacles) g.fillRect(X(o.x - o.w / 2), X(o.z - o.d / 2), o.w * k, o.d * k);
     for (const p of sim.points) {
       g.strokeStyle = paint(p.owner);
       g.lineWidth = 2;

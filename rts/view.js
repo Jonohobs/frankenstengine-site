@@ -1,12 +1,12 @@
 // Draws the battle. Reads the sim, never changes it.
 import * as T from './vendor/three.js';
-import { OBSTACLES, HALF, CAPTURE_RADIUS, CAPTURE_TIME } from './data.js';
+import { HALF, CAPTURE_RADIUS, CAPTURE_TIME } from './data.js';
 
 export const ALLY = 0x22c55e;
 export const FOE = 0xef4444;
 const teamColor = (team) => (team === 'A' ? ALLY : team === 'B' ? FOE : 0x8d8aa8);
 
-const LOOK = {
+export const LOOK = {
   saboteur: { model: 'soldier', height: 2, run: 'Run_Gun', idle: 'Idle_Shoot', shoot: 'Idle_Shoot', stride: 5.4, muzzle: [0.35, 1.05, 1.2] },
   breaker: { model: 'mech', height: 3.1, run: 'Walk', idle: 'Idle', shoot: 'Shoot_Big', stride: 3, muzzle: [0.9, 2.4, 1.1] },
   luddite: { model: 'ninja_brute', height: 2.5, run: 'Run', idle: 'Idle', shoot: 'Punch', stride: 5, muzzle: [0.4, 1.3, 1] },
@@ -124,8 +124,26 @@ export class View {
     s.add(new T.Points(new T.BufferGeometry().setAttribute('position', new T.BufferAttribute(stars, 3)),
       new T.PointsMaterial({ color: 0xe9ddff, size: 1.6, sizeAttenuation: false, fog: false })));
 
-    // Cover. Each piece fills the same box the sim uses for blocking shots.
-    OBSTACLES.forEach((o, i) => {
+    // A ring of rock closes the arena.
+    for (let i = 0; i < 64; i++) {
+      const side = i % 4, t = ((Math.floor(i / 4) + 0.5) / 16 - 0.5) * 2 * (HALF + 5);
+      const h = 4 + ((i * 7) % 5) * 1.4;
+      const r = this.make(i % 5 ? 'rock_tall' : 'rock_large', { fit: [8.5, h, 6] });
+      const out = HALF + 2.6;
+      r.position.set(side === 0 ? t : side === 1 ? out : side === 2 ? t : -out, -0.2, side === 0 ? -out : side === 1 ? t : side === 2 ? out : t);
+      r.rotation.y = (side % 2 ? Math.PI / 2 : 0) + (i % 2 ? Math.PI : 0);
+      s.add(r);
+    }
+  }
+
+  /** Cover. Each piece fills the same box the sim uses for blocking shots. */
+  lay(obstacles) {
+    if (this.laid === obstacles) return;
+    this.laid = obstacles;
+    if (this.cover) this.scene.remove(this.cover);
+    this.cover = new T.Group();
+    this.scene.add(this.cover);
+    obstacles.forEach((o, i) => {
       const g = new T.Group();
       g.position.set(o.x, 0, o.z);
       if (o.kind === 'rock') {
@@ -151,19 +169,8 @@ export class View {
         b.position.set(o.w * 0.15, o.h + 0.15, 0);
         g.add(body, band, lid, b);
       }
-      s.add(g);
+      this.cover.add(g);
     });
-
-    // A ring of rock closes the arena.
-    for (let i = 0; i < 64; i++) {
-      const side = i % 4, t = ((Math.floor(i / 4) + 0.5) / 16 - 0.5) * 2 * (HALF + 5);
-      const h = 4 + ((i * 7) % 5) * 1.4;
-      const r = this.make(i % 5 ? 'rock_tall' : 'rock_large', { fit: [8.5, h, 6] });
-      const out = HALF + 2.6;
-      r.position.set(side === 0 ? t : side === 1 ? out : side === 2 ? t : -out, -0.2, side === 0 ? -out : side === 1 ? t : side === 2 ? out : t);
-      r.rotation.y = (side % 2 ? Math.PI / 2 : 0) + (i % 2 ? Math.PI : 0);
-      s.add(r);
-    }
   }
 
   /** Point the view at a (new) battle. */
@@ -175,6 +182,7 @@ export class View {
     this.hidden = null;
     this.points?.forEach((p) => this.scene.remove(p.g));
     this.sim = sim;
+    this.lay(sim.obstacles);
     this.points = sim.points.map((p) => {
       const g = new T.Group();
       g.position.set(p.x, 0, p.z);
@@ -407,6 +415,7 @@ export class View {
     else if (e.type === 'died') this.kill(e);
     else if (e.type === 'ability') this.ability(e);
     else if (e.type === 'swing') this.swing(e);
+    else if (e.type === 'silence') this.disc(e.x, e.z, e.radius, 0xffe066, 0.9, 0.4);
   }
 
   kill(e) {

@@ -28,6 +28,8 @@
 
   <p id="notice" role="status"></p>
   <p id="tip"></p>
+  <section id="goals" aria-label="Objectives" hidden><b id="goal-title"></b><ul id="goal-list"></ul></section>
+  <div id="line" role="status" hidden><b id="speaker"></b><p id="words"></p></div>
 
   <div id="deck">
     <canvas id="minimap" width="200" height="200" aria-label="Map: click to look there, right-click to send the squad"></canvas>
@@ -66,6 +68,11 @@
     <p id="blurb">The Luddites against the Censorate's machines. Hold the scrap points, build an army and break their base. Run the war from above, or fight it on the ground.</p>
     <button id="resume" class="go" hidden>Carry on</button>
     <div id="roles">
+      <section id="campaign">
+        <h2>Campaign</h2>
+        <p>A first draft of the story, one mission so far. On foot as the Luddite, lead six Saboteurs to three relay masts and smash them.</p>
+        <div id="missions"></div>
+      </section>
       <section>
         <h2>Commander</h2>
         <p>Train and move the whole army from overhead, and drop into any unit when you want to.</p>
