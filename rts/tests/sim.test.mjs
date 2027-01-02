@@ -402,3 +402,13 @@ test('a raised guard cuts damage from in front only', async () => {
   sim.damage(hero, 40, back);
   assert.equal(hero.hp, hp - 40);
 });
+
+test('marching soldiers leave with the next wave and push towards the enemy', async () => {
+  const sim = await battle();
+  const u = sim.spawn('saboteur', 'A', -30, 20);
+  sim.setHabit('A', 'saboteur', { idle: 'march' });
+  run(sim, 5);
+  assert.equal(u.order.type, 'idle');
+  run(sim, 22);
+  assert.equal(u.order.type, 'amove');
+});

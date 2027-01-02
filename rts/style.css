@@ -108,17 +108,35 @@ select:focus-visible{outline:2px solid var(--accent)}
   radial-gradient(circle at center,transparent 36vmin,#05050a 36.4vmin)}
 #fps.scoped #scope{opacity:1}
 #hitmark{position:absolute;left:50%;top:50%;transform:translate(-50%,-53%);font-size:2.3rem;color:#fff;opacity:0}
-#vitals{position:absolute;right:1.6rem;bottom:3.4rem;display:grid;justify-items:end;gap:.35rem;text-shadow:0 1px 4px #000}
+#vitals{position:absolute;left:1.6rem;bottom:3.4rem;display:grid;justify-items:start;gap:.35rem;text-shadow:0 1px 4px #000}
 #vitals meter{width:200px;height:12px}
 #ammo{font-size:2rem;font-variant-numeric:tabular-nums}
 #keys{position:absolute;left:0;right:0;bottom:.4rem;text-align:center;font-size:.85rem;color:#e8e8f0;text-shadow:0 1px 4px #000;padding:0 1rem}
-#skills{position:absolute;left:1.6rem;bottom:3.4rem;display:flex;gap:.7rem}
-.skill{pointer-events:auto;position:relative;width:104px;height:76px;padding:.5rem;overflow:hidden;background:#14102af0;display:grid;align-content:space-between;justify-items:start}
-.skill::before{content:'';position:absolute;inset:0;background:#000b;transform-origin:top;transform:scaleY(var(--wait,0))}
+#skills{position:absolute;right:1.6rem;bottom:3.4rem;display:flex;gap:.7rem}
+.skill{pointer-events:auto;position:relative;width:86px;height:80px;padding:.4rem .3rem .7rem;background:#14102af0;display:grid;align-content:center;justify-items:center;text-align:center;font-size:.72rem}
+.skill::before{content:'';position:absolute;inset:0;border-radius:inherit;background:#000b;transform-origin:top;transform:scaleY(var(--wait,0))}
 .skill.ready{border-color:var(--accent)}
 .skill[hidden]{display:none}
 .skill.on{background:var(--accent);color:#14102a}
-.skill.ult.ready{box-shadow:0 0 14px var(--accent)}
+.skill.ult.ready{box-shadow:0 0 18px 4px var(--accent);background:var(--accent);color:#14102a}
+.skill svg,#kit svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.skill kbd{position:absolute;left:50%;bottom:-.7rem;transform:translateX(-50%);background:#e8e8f0;color:#14102a;white-space:nowrap;z-index:1}
+#skill-ult{position:fixed;left:50%;bottom:3.4rem;transform:translateX(-50%);width:104px;height:104px;border-radius:50%;justify-items:center;align-content:center;gap:.15rem;overflow:visible;
+  background:conic-gradient(var(--accent) calc((1 - var(--wait,0))*360deg),#2a2540 0);border:0}
+#skill-ult::before{inset:6px;border-radius:50%;background:#14102a;transform:none}
+#skill-ult.ready::before{background:var(--accent)}
+#skill-ult[hidden]{display:none}
+#skill-ult i{position:relative;inset:auto;display:block;font:italic 700 1.35rem 'Orbitron',sans-serif}
+#skill-ult i:not(:empty)~*,#skill-ult span:has(~i:not(:empty)){display:none}
+#skill-ult b{font-size:.7rem;text-align:center}
+#kit{position:absolute;left:1.6rem;top:5rem;width:min(320px,45vw);padding:.7rem .9rem;background:#14102ae6;border:1px solid var(--accent);border-radius:8px;font-size:.85rem}
+#kit[hidden]{display:none}
+#kit strong{font:700 1rem 'Orbitron',sans-serif;color:var(--accent)}
+#kit ul{list-style:none;margin:.5rem 0;padding:0;display:grid;gap:.55rem}
+#kit li{display:grid;grid-template-columns:30px auto 1fr;column-gap:.5rem;align-items:center}
+#kit li svg{grid-row:span 2}
+#kit li kbd{justify-self:start}
+#kit li small{grid-column:2/-1;color:#b9b6cc}
 .skill>*{position:relative}
 .skill i{position:absolute;inset:0;display:grid;place-items:center;font-style:normal;font-size:1.5rem;color:#fff}
 #held{position:absolute;left:0;right:0;top:calc(50% + 3rem);text-align:center;font:700 1.2rem 'Orbitron',sans-serif;color:#ffe066;text-shadow:0 1px 5px #000}
@@ -160,10 +178,12 @@ body.touch #touch{display:grid}
 body.touch.inside #leave{display:block}
 
 @media (max-width:640px){
-  #skills{left:.8rem;bottom:.8rem;gap:.5rem}
-  .skill{width:72px;height:64px;font-size:.72rem}
+  #skills{right:.6rem;bottom:1.2rem;gap:.4rem}
+  #skill-ult{width:72px;height:72px;bottom:7rem}
+  #kit{top:auto;bottom:12rem;left:.6rem;font-size:.75rem}
+  .skill{width:66px;height:66px;font-size:.65rem}
   .skill kbd{display:none}
-  #vitals{right:.8rem;bottom:6.6rem} /* above the four abilities */
+  #vitals{left:.8rem;bottom:7rem}
   #vitals meter{width:120px}
   #ammo{font-size:1.4rem}
   #weapon{font-size:.8rem}
@@ -209,16 +229,30 @@ body.touch.inside #leave{display:block}
 #missions{display:flex;gap:.6rem;flex-wrap:wrap}
 body.mission .scrap,body.mission .staff,body.mission .bar,body.mission #points{display:none}
 body.mission #sound{margin-left:auto}
-#goals{position:absolute;left:1rem;top:4.2rem;max-width:min(300px,60vw);padding:.7rem .9rem;background:var(--panel);border:1px solid var(--line);border-radius:4px}
+#goals{position:absolute;right:1rem;top:4.2rem;max-width:min(300px,60vw);padding:.7rem .9rem;background:var(--panel);border:1px solid var(--line);border-radius:4px}
 #goals b{font:700 .8rem 'Orbitron',sans-serif;color:var(--accent)}
 #goals ul{list-style:none;display:grid;gap:.25rem;margin-top:.4rem}
 #goals li::before{content:'\25CB';margin-right:.5em;color:var(--soft)}
 #goals li.done{color:var(--soft)}
 #goals li.done::before{content:'\2713';color:var(--ally)}
-#line{position:absolute;left:50%;transform:translateX(-50%);bottom:9.2rem;width:min(520px,92vw);padding:.5rem 1rem;background:var(--panel);border:1px solid var(--line);border-radius:4px;text-align:center}
+#line{position:absolute;left:50%;transform:translateX(-50%);top:7.5rem;width:min(520px,92vw);padding:.5rem 1rem;background:var(--panel);border:1px solid var(--line);border-radius:4px;text-align:center}
 #speaker{font:700 .78rem 'Orbitron',sans-serif;color:var(--ally)}
 #line.foe #speaker{color:var(--foe)}
 #words{margin-top:.2rem}
-/* Wide enough, it sits between the abilities and the health. */
-@media (min-width:1100px){#line{left:33rem;right:19rem;bottom:3.2rem;width:auto;max-width:520px;margin:auto;transform:none}}
-@media (max-width:640px){#goals{left:.6rem;top:3.4rem;padding:.5rem .7rem;font-size:.85rem}#line{bottom:12.5rem;font-size:.9rem}}
+@media (max-width:640px){#goals{left:.6rem;right:auto;top:3.4rem;padding:.5rem .7rem;font-size:.85rem}#line{top:12rem;font-size:.9rem}body.mission #kit{display:none}}
+
+/* The fighting HUD takes after Overwatch: slanted, bright, health left, moves right, ultimate in the middle. */
+#skills .skill:not(.ult){transform:skewX(-9deg);background:linear-gradient(180deg,#f4f6ffee,#c9cde6ee);color:#1b1830;border:0;border-bottom:4px solid var(--accent);border-radius:4px}
+#skills .skill:not(.ult) kbd{bottom:-1rem;background:#14102a;color:#fff;border-color:#fff8}
+#skills .skill:not(.ult).on{background:var(--accent)}
+#skills .skill:not(.ult) i{color:#fff;font:italic 700 1.6rem 'Orbitron',sans-serif;text-shadow:0 1px 3px #000}
+#skills .skill.ready:not(.ult):not(.on){box-shadow:0 0 10px #fff6}
+#vitals p{font:italic 700 2.4rem 'Orbitron',sans-serif;line-height:1;transform:skewX(-6deg)}
+#vitals p small{font-size:1rem;opacity:.7;margin-left:.3rem}
+#vitals meter{width:240px;height:16px;transform:skewX(-20deg);background:#0008;border:0;border-radius:0;
+  -webkit-mask:repeating-linear-gradient(90deg,#000 0 18px,transparent 18px 21px);mask:repeating-linear-gradient(90deg,#000 0 18px,transparent 18px 21px)}
+#vitals meter::-webkit-meter-bar{background:#fff3;border:0;border-radius:0;height:16px}
+#vitals meter::-webkit-meter-optimum-value{background:#f4f6ff}
+#vitals meter::-moz-meter-bar{background:#f4f6ff}
+#ammo{position:absolute;right:1.8rem;bottom:10rem;font:italic 700 2.2rem 'Orbitron',sans-serif;text-shadow:0 1px 5px #000}
+@media (max-width:700px){#vitals meter{width:120px}#vitals p{font-size:1.5rem}#ammo{right:.8rem;bottom:6.5rem;font-size:1.4rem}}

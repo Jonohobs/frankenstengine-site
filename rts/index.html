@@ -85,14 +85,16 @@
   <div id="hitmark">&times;</div>
   <b id="held"></b>
   <button id="swap" hidden><kbd>Middle mouse</kbd> Become <span id="swap-name"></span></button>
+  <aside id="kit" hidden><strong id="kit-name"></strong><ul></ul><small class="more"><kbd>H</kbd> hide or show this</small></aside>
   <div id="skills">
-    <button id="skill-alt" class="skill"><b></b><kbd>Right mouse</kbd><i></i></button>
-    <button id="skill-move" class="skill"><b></b><kbd>Shift</kbd><i></i></button>
-    <button id="skill-power" class="skill"><b></b><kbd>E</kbd><i></i></button>
-    <button id="skill-ult" class="skill ult"><b></b><kbd>Q</kbd><i></i></button>
+    <button id="skill-alt" class="skill"><span></span><b></b><kbd>Right mouse</kbd><i></i></button>
+    <button id="skill-move" class="skill"><span></span><b></b><kbd>Shift</kbd><i></i></button>
+    <button id="skill-power" class="skill"><span></span><b></b><kbd>E</kbd><i></i></button>
+    <button id="skill-ult" class="skill ult"><span></span><b></b><kbd>Q</kbd><i></i></button>
   </div>
-  <div id="vitals"><meter id="hp" min="0" max="1" value="1"></meter><b id="ammo"></b><span id="weapon"></span></div>
-  <p id="keys"><kbd>WASD</kbd> move <kbd>Space</kbd> jump <kbd>R</kbd> reload <kbd>Right mouse</kbd> <span id="k-right">scope</span> <kbd>V</kbd> camera <kbd>G</kbd> squad on me <kbd>C</kbd> send squad there <kbd>Middle mouse</kbd> become who you see <kbd>F</kbd> <span class="c">overhead</span><span class="h">pause</span></p>
+  <div id="vitals"><p><b id="hp-now"></b><small id="hp-full"></small></p><meter id="hp" min="0" max="1" value="1"></meter><span id="weapon"></span></div>
+  <b id="ammo"></b>
+  <p id="keys"><kbd>WASD</kbd> move <kbd>Space</kbd> jump <kbd>R</kbd> reload <kbd>Right mouse</kbd> <span id="k-right">scope</span> <kbd>H</kbd> moves <kbd>V</kbd> camera <kbd>G</kbd> squad on me <kbd>C</kbd> send squad there <kbd>Middle mouse</kbd> become who you see <kbd>F</kbd> <span class="c">overhead</span><span class="h">pause</span></p>
   <button id="leave"><span class="c">Overhead</span><span class="h">Pause</span></button>
 </div>
 
@@ -133,7 +135,7 @@
         <div><dt>Groups</dt><dd><kbd>Shift</kbd>+<kbd>1</kbd> saves a squad, <kbd>1</kbd> calls it back</dd></div>
         <div><dt>Fighting</dt><dd>Inside a hero, <kbd>Right mouse</kbd> is their second move and <kbd>Q</kbd> their ultimate, which charges as you fight and can be stopped by a stun while it winds up. <kbd>Shift</kbd> and <kbd>E</kbd> are their abilities. A small light over someone means their ultimate is ready</dd></div>
         <div><dt>Become someone</dt><dd>Middle-click any of your units, from overhead or while looking at them on the ground. <kbd>F</kbd> does the same for the one selected, and brings you back</dd></div>
-        <div><dt>Behaviours</dt><dd><kbd>J</kbd> sets what each kind of unit does on its own</dd></div>
+        <div><dt>Behaviours</dt><dd><kbd>J</kbd> sets what each kind of unit does on its own. Soldiers start out marching on their base in waves</dd></div>
         <div><dt>Shields</dt><dd>A projector covers the buildings around it and needs a power plant. A listening post breaks their codes: layers, sources, power, then the rule they follow</dd></div>
         <div><dt>As a hero</dt><dd><kbd>Shift</kbd> and <kbd>E</kbd> are your abilities, <kbd>V</kbd> switches first and third person</dd></div>
       </dl>

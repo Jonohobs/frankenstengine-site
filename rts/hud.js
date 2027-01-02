@@ -6,6 +6,16 @@ const $ = (id) => document.getElementById(id);
 const GREEN = '#22c55e', RED = '#ef4444', GREY = '#8d8aa8';
 const paint = (team) => (team === 'A' ? GREEN : team === 'B' ? RED : GREY);
 
+// One simple drawing per kind of move, on a 24 by 24 grid.
+const ICONS = {
+  attack: 'M4 20l3-1L19 7V4h-3L4 16z', guard: 'M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z', charge: 'M3 12h13M11 5l8 7-8 7',
+  jam: 'M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3', blast: 'M12 8a7 7 0 100 14 7 7 0 000-14zM15 9l3-4 3 1',
+  web: 'M12 2v20M2 12h20M5 5l14 14M19 5L5 19M12 7l5 5-5 5-5-5z', thread: 'M4 20L18 6M11 5h8v8', yank: 'M20 4L9 15M9 7v8h8M5 19h2',
+  mend: 'M9 4h6v5h5v6h-5v5H9v-5H4V9h5z', phase: 'M4 5l7 7-7 7M13 5l7 7-7 7', heal: 'M12 2a10 10 0 100 20 10 10 0 000-20zM12 7v10M7 12h10',
+  rally: 'M12 2l3 7h7l-6 4 3 8-7-5-7 5 3-8-6-4h7z', redact: 'M3 9h18v6H3z',
+};
+const icon = (kind) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[kind] ?? ICONS.attack}"/></svg>`;
+
 export class Hud {
   constructor(game) {
     this.game = game;
@@ -55,6 +65,27 @@ export class Hud {
     mini.addEventListener('pointermove', (e) => { if (mini.hasPointerCapture(e.pointerId)) game.command.look(...spot(e)); });
     // Buttons shouldn't keep the keyboard: Space and F belong to the battle.
     $('hud').addEventListener('click', (e) => { if (e.detail) e.target.closest('button')?.blur(); });
+  }
+
+  /** Spell out what whoever you've become can do, for a while. */
+  kit(u) {
+    const { hands, abilities = {}, worker } = u.def, box = $('kit');
+    const rows = [['Left mouse', 'attack', worker ? 'Hammer' : hands.reach ? 'Blade' : 'Shoot', worker ? 'Stand by scrap or a building site to work it' : hands.reach ? 'Swing at whoever is in front' : 'Hold to keep firing']];
+    for (const [slot, key] of [['alt', 'Right mouse'], ['move', 'Shift'], ['power', 'E'], ['ult', 'Q']]) {
+      const a = abilities[slot];
+      if (a) rows.push([key, a.kind, slot === 'ult' ? `${a.name}, ultimate` : a.name, slot === 'ult' ? `${a.tip}. Charges as you fight` : a.tip]);
+    }
+    if (!abilities.alt && hands.scopeFov) rows.push(['Right mouse', 'heal', 'Scope', 'Hold to zoom in']);
+    box.querySelector('ul').innerHTML = rows.map(([key, kind, name, tip]) => `<li>${icon(kind)}<kbd>${key}</kbd><b>${name}</b><small>${tip}</small></li>`).join('');
+    text('kit-name', u.def.name);
+    box.hidden = false;
+    clearTimeout(this.kitTimer);
+    this.kitTimer = setTimeout(() => { box.hidden = true; }, 12000);
+  }
+
+  toggleKit() {
+    clearTimeout(this.kitTimer);
+    $('kit').hidden = !$('kit').hidden;
   }
 
   /** The table of default behaviours, one row for each kind of unit. */
@@ -208,21 +239,25 @@ export class Hud {
     faces.forEach((f, i) => $('faces').children[i].style.setProperty('--hp', f.fill));
 
     const u = this.game.soldier.unit;
+    if (!u) this.kitFor = null;
     const look = u && this.game.soldier.gaze();
     $('swap').hidden = !look;
     if (look) text('swap-name', look.def.name);
     if (u) {
       const p = sim.pilots.get(u.id), { mag } = u.def.hands;
       $('hp').value = u.hp / u.def.hp;
-      text('ammo', p.reload > 0 ? 'Reloading' : mag ? `${p.ammo}/${mag}` : `${Math.ceil(u.hp)} hp`);
+      text('hp-now', String(Math.ceil(u.hp)));
+      text('hp-full', `/ ${u.def.hp}`);
+      text('ammo', p.reload > 0 ? 'Reloading' : mag ? `${p.ammo}/${mag}` : '');
       text('weapon', `${u.def.name}, ${u.def.role.toLowerCase()}`);
       $('skills').hidden = !u.def.abilities;
       text('k-right', u.def.abilities?.alt?.name.toLowerCase() ?? 'scope');
+      if (this.kitFor !== u.id) { this.kitFor = u.id; this.kit(u); }
       for (const slot of ['alt', 'move', 'power', 'ult']) {
         const a = u.def.abilities?.[slot], b = $(`skill-${slot}`);
         b.hidden = !a;
         if (!a) continue;
-        if (b.dataset.name !== a.name) { b.dataset.name = a.name; b.querySelector('b').textContent = a.name; b.title = a.tip; }
+        if (b.dataset.name !== a.name) { b.dataset.name = a.name; b.querySelector('b').textContent = a.name; b.querySelector('span').innerHTML = icon(a.kind); b.title = a.tip; }
         const left = slot === 'ult' ? 1 - u.charge : Math.max(0, u.ready[slot] - sim.time);
         b.style.setProperty('--wait', slot === 'ult' ? left : left / (a.cooldown || 1));
         b.classList.toggle('ready', left === 0);

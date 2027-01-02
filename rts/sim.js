@@ -7,7 +7,7 @@
 // so a networked game only has to carry these calls.
 import {
   UNITS, TEAMS, SKIRMISH, MAX_SUPPLY, POINT_INCOME, CAPTURE_TIME, CAPTURE_RADIUS, HALF, STEP,
-  HEROES, heroReturn, HEAP_RADIUS, START, HABIT, LULL, AID, HAUL, SHIELD, DOCTRINES, HACK, WEAR, ULT, REFUND, GAP,
+  HEROES, heroReturn, HEAP_RADIUS, START, HABIT, WAVE, LULL, AID, HAUL, SHIELD, DOCTRINES, HACK, WEAR, ULT, REFUND, GAP,
 } from './data.js';
 
 export const other = (team) => (team === 'A' ? 'B' : 'A');
@@ -364,6 +364,13 @@ export class Sim {
       if (idle === 'guard') return;
       const job = idle === 'mend' && this.nearest(this.buildings(team).filter((b) => b.built < 1 || b.hp < b.def.hp), u);
       if (job) { u.order = { type: 'build', id: job.id, auto: true }; u.dest = null; } else this.toWork(u);
+    } else if (idle === 'march') {
+      // Set off with the next wave, then keep pushing: point by point to their base.
+      if (!u.marching && (this.time < WAVE || this.time % WAVE > 1)) return;
+      u.marching = true;
+      const foe = this.teams[other(team)].hq;
+      const ahead = this.points.filter((p) => p.owner !== team && dist(p, foe) < dist(u, foe) + 6);
+      go(ahead.length ? this.nearest(ahead, u) : foe);
     } else if (idle === 'hunt') {
       const foes = [...this.units.values()].filter((e) => e.team !== team);
       const foe = this.nearest(foes.filter((e) => !e.def.building), u) ?? this.nearest(foes, u);

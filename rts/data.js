@@ -12,7 +12,7 @@ export const RULES = [0, 0.3, 0.5];
 // What each kind of unit does by default. The player can change any of these for their own side.
 export const HABITS = {
   idle: { // with no orders
-    guard: 'Hold their ground', hunt: 'Go after the enemy', take: 'Take scrap points', defend: 'Defend the base', escort: 'Stay with a hero',
+    march: 'March in waves', guard: 'Hold their ground', hunt: 'Go after the enemy', take: 'Take scrap points', defend: 'Defend the base', escort: 'Stay with a hero',
   },
   work: { dig: 'Dig scrap', mend: 'Build and mend first', guard: 'Wait for orders' }, // workers with no orders
   first: { near: 'Whoever is closest', weak: 'The weakest', heavy: 'The toughest', hero: 'Heroes', base: 'Buildings' },
@@ -21,6 +21,7 @@ export const HABITS = {
 export const ULT = { trickle: 90, damage: 900, heal: 700, windup: 1, fizzle: 0.5 };
 
 export const HABIT = { idle: 'guard', first: 'near', hurt: 0, powers: true };
+export const WAVE = 25; // seconds between the waves that march out, as in a MOBA
 export const LULL = 8; // seconds a unit waits where you sent it before going back to its habits
 export const AID = { back: 0.9, radius: 6, heal: 8, calm: 3 };
 export const HAUL = { reach: 26, pull: 30, speed: 24, cooldown: 2.5, heaviest: 1 };
