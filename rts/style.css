@@ -160,3 +160,20 @@ body.touch.inside #leave{display:block}
   #points{order:0;width:auto}
 }
 @media (prefers-reduced-motion:reduce){#notice,#scope{transition:none}}
+
+/* Campaign missions */
+#campaign{grid-column:1/-1}
+#missions{display:flex;gap:.6rem;flex-wrap:wrap}
+body.mission .scrap,body.mission .staff,body.mission .bar,body.mission #points{display:none}
+body.mission #sound{margin-left:auto}
+#goals{position:absolute;left:1rem;top:4.2rem;max-width:min(300px,60vw);padding:.7rem .9rem;background:var(--panel);border:1px solid var(--line);border-radius:4px}
+#goals b{font:700 .8rem 'Orbitron',sans-serif;color:var(--accent)}
+#goals ul{list-style:none;display:grid;gap:.25rem;margin-top:.4rem}
+#goals li::before{content:'\25CB';margin-right:.5em;color:var(--soft)}
+#goals li.done{color:var(--soft)}
+#goals li.done::before{content:'\2713';color:var(--ally)}
+#line{position:absolute;left:50%;transform:translateX(-50%);bottom:3.2rem;width:min(520px,92vw);padding:.5rem 1rem;background:var(--panel);border:1px solid var(--line);border-radius:4px;text-align:center}
+#speaker{font:700 .78rem 'Orbitron',sans-serif;color:var(--ally)}
+#line.foe #speaker{color:var(--foe)}
+#words{margin-top:.2rem}
+@media (max-width:640px){#goals{left:.6rem;top:3.4rem;padding:.5rem .7rem;font-size:.85rem}#line{bottom:8rem;font-size:.9rem}}

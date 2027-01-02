@@ -173,3 +173,6 @@ export const BUILDINGS = [
   { type: 'turret', team: 'B', x: 31, z: -40 },
   { type: 'turret', team: 'B', x: 43, z: -28 },
 ];
+
+// The standard battle. A campaign mission passes its own level instead (see missions/).
+export const SKIRMISH = { obstacles: OBSTACLES, points: POINTS, buildings: BUILDINGS, heaps: HEAPS };

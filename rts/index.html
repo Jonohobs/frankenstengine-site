@@ -18,7 +18,7 @@
   <header id="top">
     <div class="stat scrap"><b id="scrap">0</b><span>scrap <i id="income"></i></span></div>
     <div class="stat"><b id="army">0</b><span>army</span></div>
-    <div class="stat"><b id="workers">0</b><span>workers</span> <button id="idle" title="Find an idle worker (G)" hidden></button></div>
+    <div class="stat staff"><b id="workers">0</b><span>workers</span> <button id="idle" title="Find an idle worker (G)" hidden></button></div>
     <ol id="points" aria-label="Scrap points"></ol>
     <div class="stat bar"><span>Your base</span><meter id="hqA" min="0" max="1" value="1"></meter></div>
     <div class="stat bar foe"><span>Their base</span><meter id="hqB" min="0" max="1" value="1"></meter></div>
@@ -29,6 +29,8 @@
 
   <p id="notice" role="status"></p>
   <p id="tip"></p>
+  <section id="goals" aria-label="Objectives" hidden><b id="goal-title"></b><ul id="goal-list"></ul></section>
+  <div id="line" role="status" hidden><b id="speaker"></b><p id="words"></p></div>
 
   <div id="deck">
     <canvas id="minimap" width="200" height="200" aria-label="Map: click to look there, right-click to send the squad"></canvas>
@@ -73,6 +75,11 @@
     <p id="blurb">The Luddites against the Censorate's machines. Dig scrap, build a base, raise an army and break theirs. Run the war from above, or fight it on the ground.</p>
     <button id="resume" class="go" hidden>Carry on</button>
     <div id="roles">
+      <section id="campaign">
+        <h2>Campaign</h2>
+        <p>A first draft of the story, one mission so far. On foot as the Luddite, lead six Saboteurs to three relay masts and smash them.</p>
+        <div id="missions"></div>
+      </section>
       <section>
         <h2>Commander</h2>
         <p>Run the base and the whole army from overhead, and drop into any soldier when you want to.</p>

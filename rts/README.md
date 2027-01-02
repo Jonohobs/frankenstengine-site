@@ -28,6 +28,10 @@ The sim knows two roles, and a person or the computer can fill either one:
 
 Every call names its team or unit, and several pilots can be in one battle. Online play would mean running the sim on a host and sending these calls to it. That isn't built yet.
 
+## Campaign missions
+
+A mission is a file in `missions/` that exports a title, a hero and a `level`: its own obstacles, buildings and extra unit kinds, plus a `mission(sim)` script that places the units, sets objectives and dialogue, and ends the battle with `sim.end(team)`. Add it to `missions/index.js` and it appears on the menu. `mission.js` has the shared pieces; `dead-air.js` is the example. The sim runs missions headless, so they can be tested without a browser.
+
 ## Economy and bases
 
 Workers carry scrap from finite heaps to the nearest headquarters or depot. Holding points adds a little more. Workers also put up buildings (`place`) and mend them. Each building trains what its `trains` list says, `needs` names what must stand first, and `feeds` raises the army limit. `TEAMS` in `data.js` says what each side can train and build, so a new side or building is mostly a matter of data plus an entry in `LOOK` in `view.js`.

@@ -6,7 +6,9 @@ import { Command } from './command.js';
 import { Soldier } from './soldier.js';
 import { Hud, Tips } from './hud.js';
 import { Sound } from './audio.js';
-import { RULES, START, STEP, HEROES, UNITS, ALLY_PAY } from './data.js';
+import { RULES, START, STEP, HEROES, UNITS, ALLY_PAY, SKIRMISH } from './data.js';
+import { MISSIONS } from './missions/index.js';
+import { addMissionModels } from './missions/models.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -35,6 +37,15 @@ class Game {
     });
     $('start').addEventListener('click', () => this.begin('commander'));
     $('resume').addEventListener('click', () => this.resume());
+    $('missions').append(...MISSIONS.map((m) => {
+      const b = document.createElement('button');
+      b.disabled = true;
+      b.className = 'go';
+      b.textContent = m.title;
+      b.title = m.brief;
+      b.addEventListener('click', () => this.begin('hero', m.hero, m));
+      return b;
+    }));
     $('heroes').append(...HEROES.A.map((type) => {
       const b = document.createElement('button'), d = UNITS[type], { move, power } = d.abilities;
       b.disabled = true;
@@ -46,6 +57,7 @@ class Game {
 
   async load() {
     await this.view.load((p) => { $('start').textContent = `Loading ${Math.round(p * 100)}%`; });
+    addMissionModels(this.view);
     await this.newBattle();
     this.last = performance.now();
     requestAnimationFrame((t) => this.frame(t));
@@ -53,15 +65,17 @@ class Game {
     for (const b of document.querySelectorAll('#roles button')) b.disabled = false;
   }
 
-  async newBattle(role = 'commander') {
-    const nav = await createNav();
+  async newBattle(role = 'commander', mission = null) {
+    const level = mission?.level ?? SKIRMISH;
+    const nav = await createNav(level);
     this.sim?.nav.destroy();
     this.role = role;
-    const helped = role === 'hero';
+    this.mission = mission;
+    const helped = role === 'hero' && !mission;
     this.sim = new Sim({
-      nav, seed: Math.floor(Math.random() * 1e9), ai: helped ? ['A', 'B'] : ['B'], pay: { A: helped ? ALLY_PAY : 1 },
+      nav, seed: Math.floor(Math.random() * 1e9), level, ai: mission ? [] : helped ? ['A', 'B'] : ['B'], pay: { A: helped ? ALLY_PAY : 1 },
     });
-    this.sim.setRule('A', RULES[1]);
+    if (!mission) this.sim.setRule('A', RULES[1]);
     this.view.bind(this.sim);
     this.hud.reset(this.sim);
     this.command.look(START.rally.x - 7, START.rally.z + 6);
@@ -73,14 +87,15 @@ class Game {
     this.soldier.exit();
   }
 
-  async begin(role, hero) {
+  async begin(role, hero, mission = null) {
     this.sound.wake();
     $('screen').hidden = true;
-    if (role !== this.role || this.used) await this.newBattle(role);
+    if (role !== this.role || this.used || mission) await this.newBattle(role, mission);
     this.used = true;
     this.hero = hero;
     $('hud').hidden = false;
     document.body.classList.toggle('ground', role === 'hero');
+    document.body.classList.toggle('mission', !!mission);
     this.playing = true;
     if (role === 'hero') this.join(this.sim.army('A').find((u) => u.type === hero));
   }
@@ -167,6 +182,7 @@ class Game {
     this.from = this.pose;
     this.blend = 0;
     this.soldier.enter(u.id);
+    if (this.mission) this.soldier.rally(); // a mission squad starts at your heels
     this.sound.play('dash', { volume: 0.7 });
   }
 
@@ -184,7 +200,7 @@ class Game {
     this.soldier.exit();
     this.command.look(u?.x ?? this.from.x, u?.z ?? this.from.z);
     if (fell && this.role === 'commander') this.say('They fell. Pick someone else');
-    else if (fell) this.say('You fell. Back in a moment');
+    else if (fell) this.say(this.mission ? 'You fell. The Saboteurs are dragging you clear' : 'You fell. Back in a moment');
     else this.sound.play('dash', { volume: 0.5, rate: 0.8 });
   }
 
@@ -222,7 +238,8 @@ class Game {
   /** A fallen hero watches from above until they're back. */
   wait() {
     const h = this.sim.fallen.find((f) => f.type === this.hero && f.team === 'A');
-    if (h) this.hud.say(`Back in ${Math.ceil(h.at - this.sim.time)}`);
+    if (h && this.mission) this.hud.say(`On your feet in ${Math.ceil(h.at - this.sim.time)}`);
+    else if (h) this.hud.say(`Back in ${Math.ceil(h.at - this.sim.time)}`);
     else this.join(this.sim.army('A').find((u) => u.type === this.hero));
   }
 
@@ -279,7 +296,7 @@ class Game {
       }
       if (e.by === inside && inside && e.team === 'B') sound.play('hit', { volume: 0.35 });
     } else if (e.type === 'died') {
-      sound.play(UNITS[e.unit].building || e.unit === 'breaker' || e.unit === 'warden' ? 'big_kill' : 'kill', { at: e, volume: 0.8 });
+      sound.play(sim.kind(e.unit).building || e.unit === 'breaker' || e.unit === 'warden' ? 'big_kill' : 'kill', { at: e, volume: 0.8 });
     } else if (e.type === 'captured') {
       this.say(e.team === 'A' ? `${e.name} is yours` : `The Censorate took ${e.name}`);
       sound.play(e.team === 'A' ? 'level_up' : 'downed', { volume: 0.6 });
@@ -287,6 +304,12 @@ class Game {
       this.say(e.team === 'B' ? 'A Censorate attack is on its way to your base' : 'Your commander is sending everyone at their base. Go with them');
       sound.play('boss', { volume: 0.6 });
     } else if (e.type === 'trained' && e.team === 'A') sound.play('confirm', { volume: 0.4 });
+    else if (e.type === 'alarm') sound.play('boss', { volume: 0.6 });
+    else if (e.type === 'silence') {
+      this.say(e.left ? `Mast down. ${e.left} to go` : 'Dead air');
+      sound.play('big_kill', { volume: 0.9, rate: 0.6 });
+      sound.play('level_up', { volume: 0.7 });
+    }
     else if (e.type === 'haul') sound.play('dash', { at, volume: 0.6, rate: 1.5 });
     else if (e.type === 'retreat' && e.team === 'A') {
       if (!this.explained) this.say(`${UNITS[sim.units.get(e.id)?.type]?.name ?? 'Someone'} is hurt and heading for the aid post`);
@@ -300,8 +323,22 @@ class Game {
     else if (e.type === 'over') this.finish(e.winner);
   }
 
+  /** The end of a campaign mission. */
+  debrief(winner, at) {
+    this.command.look(at.x, at.z);
+    const won = winner === 'A', { won: after, lost } = this.mission;
+    const time = $('clock').textContent, { killed } = this.sim.teams.A;
+    setTimeout(() => {
+      this.playing = false;
+      this.card(won ? 'Mission complete' : 'Mission failed', `${won ? after : lost} ${time} on the clock, ${killed} destroyed, ${this.sim.recruits('A').length} still standing with you.`);
+      $('missions').firstChild.focus({ preventScroll: true });
+    }, 3500);
+  }
+
   finish(winner) {
+    const at = this.soldier.unit ?? this.command;
     if (this.soldier.unit) this.stepOut();
+    if (this.mission) return this.debrief(winner, at);
     const hq = this.sim.teams[winner === 'A' ? 'B' : 'A'].hq;
     this.command.look(hq.x, hq.z);
     const { lost, killed } = this.sim.teams.A;

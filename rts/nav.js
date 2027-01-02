@@ -1,11 +1,11 @@
 // Pathfinding and crowd movement, from Recast/Detour (the library behind most big engines' navmeshes).
 import { init, Crowd, NavMeshQuery, generateTileCache } from './vendor/recast.js';
-import { HALF, OBSTACLES } from './data.js';
+import { HALF, SKIRMISH } from './data.js';
 
 const MARGIN = 0.9; // how far paths keep from anything solid
 const REACH = { halfExtents: { x: 6, y: 0.5, z: 6 } };
 
-function geometry() {
+function geometry(level) {
   const positions = [];
   const indices = [];
   const quad = (a, b, c, d) => {
@@ -24,14 +24,14 @@ function geometry() {
   };
   const H = HALF;
   quad([-H, 0, -H], [-H, 0, H], [H, 0, H], [H, 0, -H]);
-  for (const o of OBSTACLES) box(o.x, o.z, o.w, o.d);
+  for (const o of level.obstacles) box(o.x, o.z, o.w, o.d);
   return [positions, indices];
 }
 
-export async function createNav() {
+export async function createNav(level = SKIRMISH) {
   await init();
   const cs = 0.3;
-  const [positions, indices] = geometry();
+  const [positions, indices] = geometry(level);
   const { success, navMesh, tileCache, error } = generateTileCache(positions, indices, {
     cs, ch: 0.2, tileSize: 48, walkableRadius: MARGIN / cs, walkableHeight: 10, walkableClimb: 1,
     expectedLayersPerTile: 2, maxObstacles: 128,
