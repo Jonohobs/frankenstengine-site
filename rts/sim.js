@@ -7,7 +7,7 @@
 // so a networked game only has to carry these calls.
 import {
   UNITS, TEAMS, POINTS, BUILDINGS, OBSTACLES, MAX_SUPPLY, POINT_INCOME, CAPTURE_TIME, CAPTURE_RADIUS, HALF, STEP,
-  HEROES, heroReturn, HEAPS, HEAP_RADIUS, START, HABIT, LULL, AID, HAUL, SHIELD, DOCTRINES, HACK, WEAR, REFUND, GAP,
+  HEROES, heroReturn, HEAPS, HEAP_RADIUS, START, HABIT, LULL, AID, HAUL, SHIELD, DOCTRINES, HACK, WEAR, ULT, REFUND, GAP,
 } from './data.js';
 
 export const other = (team) => (team === 'A' ? 'B' : 'A');
@@ -128,7 +128,7 @@ export class Sim {
     const u = {
       id: this.nextId++, type, def, team, x, z, hp: def.hp, yaw: team === 'A' ? 2.3 : -0.8, vx: 0, vz: 0,
       order: { type: 'idle' }, guard: { x, z }, target: null, cooldown: this.random() * 0.4,
-      y: 0, vy: 0, leap: null, stunUntil: 0, rootUntil: 0, ready: { move: 0, power: 0 },
+      y: 0, vy: 0, leap: null, stunUntil: 0, rootUntil: 0, ready: { move: 0, power: 0, alt: 0 }, charge: 0, casting: null, boostUntil: 0, guarding: false,
       carry: 0, load: 0, heap: null, dest: null, stuck: 0, jam: 0, asideUntil: 0, hurtAt: -99, hurtBy: null, firedAt: -99, agent: null,
     };
     if (def.building) {
@@ -439,6 +439,7 @@ export class Sim {
   release(id) {
     const u = this.units.get(id);
     if (!this.pilots.delete(id) || !u) return;
+    u.guarding = false;
     u.agent.updateFlags = 7;
     u.agent.maxSpeed = u.def.speed;
     u.guard = { x: u.x, z: u.z };
@@ -455,11 +456,17 @@ export class Sim {
     if (!u) return;
     u.yaw = yaw;
     const held = this.time < u.stunUntil || this.time < u.rootUntil;
-    const speed = held ? 0 : u.def.speed * (sprint && !u.def.hero ? 1.55 : 1.15);
+    const speed = held ? 0 : u.def.speed * (u.guarding ? 0.55 : sprint && !u.def.hero ? 1.55 : 1.15);
     u.dest = null;
     u.heading = Math.hypot(dx, dz) > 0.1 ? { x: dx, z: dz } : null;
     u.agent.maxSpeed = u.def.speed * 1.6;
     u.agent.requestMoveVelocity({ x: dx * speed, y: 0, z: dz * speed });
+  }
+
+  /** Hold a guard up, or drop it. */
+  block(id, on) {
+    const u = this.piloted(id);
+    if (u) u.guarding = on && u.def.abilities?.alt?.kind === 'guard';
   }
 
   jump(id) {
@@ -491,7 +498,7 @@ export class Sim {
   /** Pull the trigger. A shot goes exactly where the ray points; returns whoever it hit. */
   shoot(id, origin, dir) {
     const u = this.piloted(id), p = this.pilots.get(id);
-    if (!u || u.cooldown > 0 || p.reload > 0 || this.time < u.stunUntil) return null;
+    if (!u || u.cooldown > 0 || p.reload > 0 || this.time < u.stunUntil || u.guarding) return null;
     const hands = u.def.hands;
     if (hands.reach) return this.swing(u, dir);
     if (p.ammo <= 0) { this.reload(id); return null; }
@@ -527,15 +534,22 @@ export class Sim {
 
   // ---- hero abilities ----
 
-  /** Use an ability ('move' or 'power') towards a point on the ground. Returns whether it went off. */
+  /** Use an ability ('move', 'power', 'alt' or 'ult') towards a point on the ground. Returns whether it went off. */
   use(id, slot, point) {
     const u = this.units.get(id), a = u?.def.abilities?.[slot];
-    if (!a || this.time < u.ready[slot] || this.time < u.stunUntil || u.leap || this.winner) return false;
+    if (!a || a.kind === 'guard' || this.time < (u.ready[slot] ?? 0) || this.time < u.stunUntil || u.leap || u.casting || this.winner) return false;
+    if (slot === 'ult' && u.charge < 1) return false;
     if (slot === 'move' && this.time < u.rootUntil) return false;
     const d = Math.max(0.01, dist(u, point));
     const k = Math.min(1, (a.reach ?? d) / d);
     const at = { x: u.x + (point.x - u.x) * k, z: u.z + (point.z - u.z) * k };
 
+    if (slot === 'ult') { // winds up first, so that the other side can see it coming
+      const around = a.kind === 'jam' || a.kind === 'rally';
+      u.casting = { at: around ? null : at, until: this.time + ULT.windup };
+      this.emit('warn', { id, team: u.team, at: around ? { x: u.x, z: u.z } : at, radius: a.radius, time: ULT.windup });
+      return true;
+    }
     if (slot === 'move') {
       let to = at;
       if (a.kind !== 'thread') { // along the ground: stop at the first rock
@@ -549,24 +563,74 @@ export class Sim {
       const time = dist(u, to) / a.speed;
       u.leap = { from: { x: u.x, y: u.y, z: u.z }, to, t: 0, time, arc: a.arc * Math.min(1, dist(u, to) / 14), ability: a };
       this.halt(u);
-    } else if (a.kind === 'jam') {
-      for (const e of this.near(u, a.radius, other(u.team))) {
-        if (e.type !== 'hq') this.stun(e, e.def.building ? a.time / 2 : a.time, u);
-      }
-    } else if (a.kind === 'redact') {
-      for (const e of this.near(at, a.radius, other(u.team))) if (!e.def.building) { this.stun(e, a.time, u); this.damage(e, a.damage, u); }
-    } else if (a.kind === 'web') {
-      for (const e of this.near(at, a.radius, other(u.team))) {
-        if (!e.def.building) { e.rootUntil = Math.max(e.rootUntil, this.time + a.time); this.halt(e); }
-        this.damage(e, a.damage, u);
-      }
-    } else if (a.kind === 'heal') {
-      at.x = u.x; at.z = u.z;
-      this.fields.push({ x: u.x, z: u.z, team: u.team, radius: a.radius, heal: a.heal, until: this.time + a.time });
-    }
+    } else if (!this.effect(u, a, at)) return false;
     u.ready[slot] = this.time + a.cooldown;
     this.emit('ability', { id, team: u.team, kind: a.kind, slot, from: { x: u.x, z: u.z }, at: u.leap?.to ?? at, radius: a.radius, time: a.time });
     return true;
+  }
+
+  /** What an ability does when it lands. May move `at` to whoever it picked. */
+  effect(u, a, at) {
+    const foes = (r) => this.near(at, r, other(u.team));
+    const closest = (list) => list.sort((x, y) => dist(x, at) - dist(y, at))[0];
+    if (a.kind === 'jam') {
+      for (const e of this.near(u, a.radius, other(u.team))) {
+        if (e.type === 'hq') continue;
+        this.stun(e, e.def.building ? a.time / 2 : a.time, u);
+        if (a.damage) this.damage(e, a.damage, u);
+      }
+    } else if (a.kind === 'redact') {
+      for (const e of foes(a.radius)) if (!e.def.building) { this.stun(e, a.time, u); this.damage(e, a.damage, u); }
+    } else if (a.kind === 'web') {
+      for (const e of foes(a.radius)) {
+        if (!e.def.building) { e.rootUntil = Math.max(e.rootUntil, this.time + a.time); this.halt(e); }
+        this.damage(e, a.damage, u);
+      }
+    } else if (a.kind === 'blast') {
+      this.explode({ x: at.x, y: 0.6, z: at.z }, a.radius, a.damage, u);
+    } else if (a.kind === 'heal') {
+      at.x = u.x; at.z = u.z;
+      this.fields.push({ x: u.x, z: u.z, team: u.team, radius: a.radius, heal: a.heal, until: this.time + a.time });
+    } else if (a.kind === 'rally') {
+      at.x = u.x; at.z = u.z;
+      for (const e of this.near(u, a.radius, u.team)) if (!e.def.building) e.boostUntil = this.time + a.time;
+    } else if (a.kind === 'mend') {
+      const hurt = (list) => list.filter((e) => !e.def.building && e.hp < e.def.hp);
+      const e = closest(hurt(this.near(at, 4, u.team)).filter((e) => e !== u)) ?? hurt([u])[0];
+      if (!e) return false;
+      const healed = Math.min(a.heal, e.def.hp - e.hp);
+      e.hp += healed;
+      this.gain(u, healed / ULT.heal);
+      at.x = e.x; at.z = e.z;
+    } else if (a.kind === 'yank') {
+      const e = closest(foes(3).filter((e) => !e.def.building && !e.leap));
+      if (!e) return false;
+      const d = Math.max(0.01, dist(u, e)), gap = u.def.radius + e.def.radius + 1;
+      const to = this.nav.closest(clamp(u.x + ((e.x - u.x) / d) * gap), clamp(u.z + ((e.z - u.z) / d) * gap));
+      if (!to) return false;
+      at.x = e.x; at.z = e.z;
+      e.leap = { from: { x: e.x, y: e.y, z: e.z }, to, t: 0, time: Math.max(0.25, d / 28), arc: 1.5, ability: {} };
+      this.halt(e);
+    }
+    return true;
+  }
+
+  gain(u, amount) {
+    if (u.def.abilities?.ult && !u.casting) u.charge = Math.min(1, u.charge + amount);
+  }
+
+  /** Charge ultimates, and let off any that have finished winding up. */
+  ultimates(dt) {
+    for (const u of this.units.values()) {
+      if (!u.def.abilities?.ult) continue;
+      this.gain(u, dt / ULT.trickle);
+      if (!u.casting || this.time < u.casting.until) continue;
+      const a = u.def.abilities.ult, at = u.casting.at ?? { x: u.x, z: u.z };
+      this.effect(u, a, at);
+      u.casting = null;
+      u.charge = 0;
+      this.emit('ability', { id: u.id, team: u.team, kind: a.kind, slot: 'ult', from: { x: u.x, z: u.z }, at, radius: a.radius, time: a.time });
+    }
   }
 
   near(p, radius, team) {
@@ -575,26 +639,46 @@ export class Sim {
 
   stun(u, time, by) {
     u.stunUntil = Math.max(u.stunUntil, this.time + time);
+    if (u.casting) { // a stun spoils an ultimate that is winding up
+      u.casting = null;
+      u.charge = ULT.fizzle;
+      this.emit('fizzle', { id: u.id, team: u.team });
+    }
     u.hurtBy = by.id;
     this.halt(u);
   }
 
-  /** When the computer plays a hero, when does it use its abilities? */
+  /** When the computer plays someone, when does it use its abilities? */
   instinct(u, foe) {
     if (!this.habit(u).powers) return;
-    const { move, power } = u.def.abilities;
-    if (this.time >= u.ready.power) {
+    const { move, power, alt, ult } = u.def.abilities;
+    if (ult && u.charge >= 1 && !u.casting) {
+      if (ult.kind === 'rally') {
+        if (foe && this.near(u, ult.radius, u.team).filter((e) => !e.def.building).length > 3) this.use(u.id, 'ult', u);
+      } else if (ult.kind === 'jam') {
+        if (this.near(u, ult.radius * 0.7, other(u.team)).filter((e) => !e.def.building).length > 2) this.use(u.id, 'ult', u);
+      } else if (foe && dist(u, foe) < ult.reach && this.near(foe, ult.radius, foe.team).length > 2) this.use(u.id, 'ult', foe);
+    }
+    if (alt && this.time >= u.ready.alt) {
+      if (alt.kind === 'mend') {
+        const e = this.near(u, alt.reach, u.team).find((e) => e !== u && !e.def.building && e.def.hp - e.hp >= alt.heal);
+        if (e) this.use(u.id, 'alt', e);
+      } else if (alt.kind === 'redact' && foe && !foe.def.building && dist(u, foe) < alt.reach) this.use(u.id, 'alt', foe);
+    }
+    if (power && this.time >= u.ready.power) {
       if (power.kind === 'jam') {
         const close = this.near(u, power.radius * 0.8, other(u.team)).filter((e) => e.type !== 'hq');
         if (close.length > 2 || close.some((e) => e.def.radius > 1 || e.def.building)) this.use(u.id, 'power', u);
       } else if (power.kind === 'web' || power.kind === 'redact') {
         if (foe && !foe.def.building && dist(u, foe) < power.reach && this.near(foe, power.radius, foe.team).length > 1) this.use(u.id, 'power', foe);
+      } else if (power.kind === 'blast') {
+        if (foe && dist(u, foe) < power.reach && (foe.def.building || this.near(foe, power.radius, foe.team).length > 1)) this.use(u.id, 'power', foe);
       } else if (power.kind === 'heal') {
         const hurt = this.near(u, power.radius, u.team).filter((e) => !e.def.building).reduce((n, e) => n + e.def.hp - e.hp, 0);
         if (hurt > 110) this.use(u.id, 'power', u);
       }
     }
-    if (this.time < u.ready.move || !foe) return;
+    if (!move || this.time < u.ready.move || !foe) return;
     if (move.kind === 'charge') {
       if (dist(u, foe) > 5 && dist(u, foe) < move.reach && this.clear(u, foe)) this.use(u.id, 'move', foe);
     } else if (u.hp < u.def.hp * 0.35 && this.time - u.hurtAt < 1) {
@@ -614,6 +698,7 @@ export class Sim {
     this.mend(dt);
     this.power(dt);
     this.listen(dt);
+    this.ultimates(dt);
     for (const u of this.units.values()) this.think(u, dt);
     this.nav.update(dt);
     for (const u of this.units.values()) if (u.agent) this.follow(u);
@@ -924,7 +1009,7 @@ export class Sim {
     if (o.type === 'attack') {
       const t = this.units.get(o.id);
       if (t) {
-        if (u.def.hero && (this.tick + u.id) % 15 === 0) this.instinct(u, t);
+        if (u.def.abilities && (this.tick + u.id) % 15 === 0) this.instinct(u, t);
         return this.engage(u, t);
       }
       u.freeAt = this.time + LULL;
@@ -940,7 +1025,7 @@ export class Sim {
       if (look) t = this.pick(u, sight, t);
       u.target = t?.id ?? null;
     }
-    if (u.def.hero && (this.tick + u.id) % 15 === 0) this.instinct(u, t);
+    if (u.def.abilities && (this.tick + u.id) % 15 === 0) this.instinct(u, t);
 
     if (o.type === 'idle' || o.type === 'amove') {
       if (t && (o.type === 'amove' || u.def.building || dist(t, u.guard) < Math.max(u.def.range + 9, 16))) return this.engage(u, t);
@@ -1053,6 +1138,12 @@ export class Sim {
 
   damage(u, amount, by) {
     if (!this.units.has(u.id)) return;
+    if (by && this.time < by.boostUntil) amount *= 1.5;
+    if (this.time < u.boostUntil) amount *= 0.5;
+    if (u.guarding && by) { // only what comes from in front
+      const off = Math.atan2(by.x - u.x, by.z - u.z) - u.yaw;
+      if (Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < 1.2) amount *= 0.25;
+    }
     if (u.def.building && by) {
       amount *= 1 + Math.max(0, this.time - WEAR.from) / WEAR.per;
       const through = this.absorb(u, amount);
@@ -1064,6 +1155,7 @@ export class Sim {
       }
       amount = through;
     }
+    if (by && by.team !== u.team) this.gain(by, Math.min(amount, u.hp) / ULT.damage);
     u.hp -= amount;
     u.hurtAt = this.time;
     u.hurtBy = by?.id ?? null;

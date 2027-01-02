@@ -282,8 +282,10 @@ class Game {
       sound.play(e.unit === 'stalker' || e.unit === 'luddite' ? 'hit' : 'shoot', { at: mine ? null : at, volume: mine ? 0.55 : 0.3, rate: heavy ? 0.6 : e.team === 'A' ? 1 : 1.25 });
     } else if (e.type === 'blast') sound.play('impact', { at: e.at, volume: 0.6 });
     else if (e.type === 'swing') sound.play('dash', { at: mine ? null : at, volume: 0.35, rate: 1.4 });
+    else if (e.type === 'warn') sound.play('boss', { at: mine ? null : e.at, volume: 0.8, rate: 1.6 });
+    else if (e.type === 'fizzle') { if (mine) this.say('Your ultimate was interrupted'); }
     else if (e.type === 'ability') {
-      const name = { jam: 'boss', web: 'dash', thread: 'dash', heal: 'level_up', redact: 'downed' }[e.kind] ?? 'dash';
+      const name = { mend: 'level_up', rally: 'level_up', blast: 'impact', yank: 'dash', jam: 'boss', web: 'dash', thread: 'dash', heal: 'level_up', redact: 'downed' }[e.kind] ?? 'dash';
       sound.play(name, { at: mine ? null : at, volume: 0.7, rate: e.kind === 'thread' ? 1.5 : 1 });
     } else if (e.type === 'returned' && e.team === 'A' && this.role === 'commander') this.say(`${UNITS[e.unit].name} is back at base`);
     else if (e.type === 'hurt') {

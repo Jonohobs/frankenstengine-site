@@ -108,14 +108,17 @@ select:focus-visible{outline:2px solid var(--accent)}
   radial-gradient(circle at center,transparent 36vmin,#05050a 36.4vmin)}
 #fps.scoped #scope{opacity:1}
 #hitmark{position:absolute;left:50%;top:50%;transform:translate(-50%,-53%);font-size:2.3rem;color:#fff;opacity:0}
-#vitals{position:absolute;right:1.6rem;bottom:1.6rem;display:grid;justify-items:end;gap:.35rem;text-shadow:0 1px 4px #000}
+#vitals{position:absolute;right:1.6rem;bottom:3.4rem;display:grid;justify-items:end;gap:.35rem;text-shadow:0 1px 4px #000}
 #vitals meter{width:200px;height:12px}
 #ammo{font-size:2rem;font-variant-numeric:tabular-nums}
-#keys{position:absolute;left:0;right:0;bottom:1.2rem;text-align:center;font-size:.85rem;color:#e8e8f0;text-shadow:0 1px 4px #000;padding:0 270px}
-#skills{position:absolute;left:1.6rem;bottom:1.6rem;display:flex;gap:.7rem}
+#keys{position:absolute;left:0;right:0;bottom:.4rem;text-align:center;font-size:.85rem;color:#e8e8f0;text-shadow:0 1px 4px #000;padding:0 1rem}
+#skills{position:absolute;left:1.6rem;bottom:3.4rem;display:flex;gap:.7rem}
 .skill{pointer-events:auto;position:relative;width:104px;height:76px;padding:.5rem;overflow:hidden;background:#14102af0;display:grid;align-content:space-between;justify-items:start}
 .skill::before{content:'';position:absolute;inset:0;background:#000b;transform-origin:top;transform:scaleY(var(--wait,0))}
 .skill.ready{border-color:var(--accent)}
+.skill[hidden]{display:none}
+.skill.on{background:var(--accent);color:#14102a}
+.skill.ult.ready{box-shadow:0 0 14px var(--accent)}
 .skill>*{position:relative}
 .skill i{position:absolute;inset:0;display:grid;place-items:center;font-style:normal;font-size:1.5rem;color:#fff}
 #held{position:absolute;left:0;right:0;top:calc(50% + 3rem);text-align:center;font:700 1.2rem 'Orbitron',sans-serif;color:#ffe066;text-shadow:0 1px 5px #000}
@@ -158,7 +161,8 @@ body.touch.inside #leave{display:block}
 
 @media (max-width:640px){
   #skills{left:.8rem;bottom:.8rem;gap:.5rem}
-  .skill{width:88px;height:70px}
+  .skill{width:72px;height:64px;font-size:.72rem}
+  .skill kbd{display:none}
   #vitals{right:.8rem;bottom:.8rem}
   #vitals meter{width:120px}
   #ammo{font-size:1.4rem}

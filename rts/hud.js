@@ -81,7 +81,7 @@ export class Hud {
         pick(type, 'idle', Object.entries(d.worker ? HABITS.work : HABITS.idle)),
         d.worker ? null : pick(type, 'first', Object.entries(HABITS.first)),
         pick(type, 'hurt', RULES.map((v) => [v, v ? `Below ${v * 100}%` : 'Never'])),
-        d.hero ? pick(type, 'powers', [['true', 'Use them'], ['false', 'Leave to me']]) : null,
+        d.abilities ? pick(type, 'powers', [['true', 'Use them'], ['false', 'Leave to me']]) : null,
       ];
       const heads = ['When free', 'Goes for', 'Pulls back', 'Powers'];
       row.append(name, ...cells.map((c, i) => { const td = document.createElement('td'); td.dataset.head = heads[i]; if (c) td.append(c); else td.className = 'none'; return td; }));
@@ -213,14 +213,17 @@ export class Hud {
       text('ammo', p.reload > 0 ? 'Reloading' : mag ? `${p.ammo}/${mag}` : `${Math.ceil(u.hp)} hp`);
       text('weapon', `${u.def.name}, ${u.def.role.toLowerCase()}`);
       $('skills').hidden = !u.def.abilities;
-      for (const slot of ['move', 'power']) {
+      text('k-right', u.def.abilities?.alt?.name.toLowerCase() ?? 'scope');
+      for (const slot of ['alt', 'move', 'power', 'ult']) {
         const a = u.def.abilities?.[slot], b = $(`skill-${slot}`);
+        b.hidden = !a;
         if (!a) continue;
         if (b.dataset.name !== a.name) { b.dataset.name = a.name; b.querySelector('b').textContent = a.name; b.title = a.tip; }
-        const left = Math.max(0, u.ready[slot] - sim.time);
-        b.style.setProperty('--wait', left / a.cooldown);
+        const left = slot === 'ult' ? 1 - u.charge : Math.max(0, u.ready[slot] - sim.time);
+        b.style.setProperty('--wait', slot === 'ult' ? left : left / (a.cooldown || 1));
         b.classList.toggle('ready', left === 0);
-        const n = b.querySelector('i'), label = left > 0 ? String(Math.ceil(left)) : '';
+        b.classList.toggle('on', slot === 'alt' && u.guarding);
+        const n = b.querySelector('i'), label = left === 0 ? '' : slot === 'ult' ? `${Math.floor(u.charge * 100)}%` : String(Math.ceil(left));
         if (n.textContent !== label) n.textContent = label;
       }
       const held = sim.time < u.stunUntil ? 'Redacted' : sim.time < u.rootUntil ? 'Pinned' : '';

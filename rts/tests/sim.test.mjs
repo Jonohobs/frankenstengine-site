@@ -370,3 +370,35 @@ test('habits: idle soldiers hunt when told to, and holding overrides it', async 
   assert.ok(u.order.auto);
   assert.equal(held.order.type, 'idle');
 });
+
+test('an ultimate needs charge, winds up, and a stun spoils it', async () => {
+  const sim = await battle();
+  const hero = sim.spawn('luddite', 'A', -20, 0), foe = sim.spawn('sentry', 'B', -17, 0);
+  sim.possess(hero.id);
+  assert.equal(sim.use(hero.id, 'ult', hero), false);
+  hero.charge = 1;
+  const hp = foe.hp;
+  assert.ok(sim.use(hero.id, 'ult', hero));
+  assert.equal(foe.hp, hp);
+  run(sim, 1.2);
+  assert.ok(foe.hp < hp);
+  assert.ok(hero.charge < 0.1);
+  hero.charge = 1;
+  sim.use(hero.id, 'ult', hero);
+  sim.stun(hero, 1, foe);
+  assert.equal(hero.casting, null);
+});
+
+test('a raised guard cuts damage from in front only', async () => {
+  const sim = await battle();
+  const hero = sim.spawn('luddite', 'A', -20, 0), front = sim.spawn('sentry', 'B', -20, 6), back = sim.spawn('sentry', 'B', -20, -6);
+  sim.possess(hero.id);
+  hero.yaw = 0;
+  sim.block(hero.id, true);
+  let hp = hero.hp;
+  sim.damage(hero, 40, front);
+  assert.equal(hero.hp, hp - 10);
+  hp = hero.hp;
+  sim.damage(hero, 40, back);
+  assert.equal(hero.hp, hp - 40);
+});

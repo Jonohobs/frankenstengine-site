@@ -31,11 +31,11 @@ export class Soldier {
       if (!document.pointerLockElement) this.grab();
       if (e.button === 1) { e.preventDefault(); this.swap(); }
       if (e.button === 0) this.trigger = true;
-      if (e.button === 2) this.scoped = true;
+      if (e.button === 2) this.secondary(true);
     });
     addEventListener('mouseup', (e) => {
       if (e.button === 0) this.trigger = false;
-      if (e.button === 2) this.scoped = false;
+      if (e.button === 2) this.secondary(false);
     });
     addEventListener('blur', () => this.letGo());
     document.addEventListener('pointerlockchange', () => {
@@ -45,7 +45,12 @@ export class Soldier {
     });
     document.getElementById('leave').addEventListener('click', () => this.game.leave());
 
-    for (const slot of ['move', 'power']) document.getElementById(`skill-${slot}`).addEventListener('click', (e) => { e.currentTarget.blur(); this.ability(slot); });
+    for (const slot of ['alt', 'move', 'power', 'ult']) {
+      document.getElementById(`skill-${slot}`).addEventListener('click', (e) => {
+        e.currentTarget.blur();
+        if (this.unit?.def.abilities?.[slot]?.kind === 'guard') this.secondary(!this.unit.guarding); else this.ability(slot);
+      });
+    }
 
     // Touch: left half of the screen walks, right half aims.
     const c = game.canvas;
@@ -71,7 +76,15 @@ export class Soldier {
   get unit() { return this.game.sim?.piloted(this.id); }
   get live() { return this.game.playing && !!this.unit; }
 
-  letGo() { this.keys.clear(); this.trigger = false; this.scoped = false; this.sticks = {}; }
+  letGo() { this.keys.clear(); this.trigger = false; this.secondary(false); this.sticks = {}; }
+
+  /** Right mouse: a hero's second move, or the scope. */
+  secondary(down) {
+    const alt = this.unit?.def.abilities?.alt;
+    this.scoped = down && !alt;
+    if (alt?.kind === 'guard') this.game.sim.block(this.id, down);
+    else if (alt && down) this.ability('alt');
+  }
 
   turn(yaw, pitch) {
     this.yaw += yaw;
@@ -170,7 +183,8 @@ export class Soldier {
     else if (e.code === 'Space') sim.jump(u.id);
     else if (e.code.startsWith('Shift')) this.ability('move');
     else if (e.code === 'KeyE') this.ability('power');
-    else if (e.code === 'KeyQ') this.rally();
+    else if (e.code === 'KeyQ') this.ability('ult');
+    else if (e.code === 'KeyG') this.rally();
     else if (e.code === 'KeyC') this.point();
     else if (e.code === 'KeyT') this.swap();
   }
@@ -180,7 +194,8 @@ export class Soldier {
     if (!a) return;
     const h = u.heading;
     // Dashes go the way you're walking; everything else goes where you're aiming.
-    const at = a.kind === 'phase' && h ? { x: u.x + h.x * 20, z: u.z + h.z * 20 } : this.aimed(a.reach ?? 1);
+    const ally = a.kind === 'mend' && this.gaze(); // healing goes to whoever you're looking at
+    const at = ally || (a.kind === 'phase' && h ? { x: u.x + h.x * 20, z: u.z + h.z * 20 } : this.aimed(a.reach ?? 1));
     if (!sim.use(u.id, slot, at)) sound.play('ui', { volume: 0.4, rate: 0.6 });
   }
 

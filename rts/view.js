@@ -231,7 +231,7 @@ export class View {
 
   /** Point the view at a (new) battle. */
   bind(sim) {
-    for (const v of [...this.units.values(), ...this.fading]) this.scene.remove(v.root);
+    for (const v of [...this.units.values(), ...this.fading]) this.scene.remove(v.root, ...(v.shield ? [v.shield] : []));
     for (const f of this.fx) this.scene.remove(f.o);
     this.units.clear(); this.fading = []; this.fx = [];
     for (const s of this.domes.values()) this.scene.remove(s.dome, s.wire);
@@ -505,10 +505,56 @@ export class View {
     });
   }
 
+  /** An ultimate is winding up: a ring where it will land, that closes in as it does. */
+  warn(e) {
+    const color = e.team === 'A' ? 0xfbbf24 : 0xff3b3b;
+    const m = new T.Mesh(RING, glow(color, 0.8, { side: T.DoubleSide }));
+    m.rotation.x = -Math.PI / 2;
+    m.position.set(e.at.x, 0.12, e.at.z);
+    this.add(m, e.time, (f, k) => { m.scale.setScalar(e.radius * (1.25 - 0.25 * k)); });
+  }
+
+  /** A small light over anyone whose ultimate is ready (only when near you), and a guard held up. */
+  telltales() {
+    const { sim } = this;
+    const mine = [...sim.units.values()].filter((u) => u.team === 'A' && !u.def.building);
+    const you = [...sim.pilots.keys()].map((id) => sim.units.get(id)).find(Boolean);
+    for (const u of sim.units.values()) {
+      if (!u.def.abilities?.alt && !u.def.abilities?.ult) continue;
+      const v = this.units.get(u.id);
+      if (!v) continue;
+      const near = u.team === 'A' || (you ? Math.hypot(u.x - you.x, u.z - you.z) < 25 : mine.some((m) => Math.hypot(u.x - m.x, u.z - m.z) < 18));
+      const ready = u.charge >= 1 && near && u !== you;
+      if (ready && !v.spark) {
+        v.spark = new T.Mesh(BALL, glow(u.team === 'A' ? 0xfbbf24 : 0xff3b3b));
+        v.spark.scale.setScalar(0.18); v.spark.position.y = u.def.height + 0.9;
+        v.root.add(v.spark);
+      }
+      if (v.spark) v.spark.visible = ready;
+      if (u.guarding && !v.shield) {
+        v.shield = new T.Mesh(PLATE, glow(0x67e8f9, 0.28, { side: T.DoubleSide, depthWrite: false }));
+        this.scene.add(v.shield);
+      }
+      if (v.shield) {
+        v.shield.visible = !!u.guarding;
+        v.shield.position.set(u.x + Math.sin(u.yaw) * 1.4, 1.3, u.z + Math.cos(u.yaw) * 1.4);
+        v.shield.rotation.y = u.yaw;
+      }
+    }
+  }
+
   ability(e) {
     const { kind, at, from, radius, time } = e;
     const v = this.units.get(e.id);
-    if (kind === 'jam') {
+    if (kind === 'mend') {
+      this.disc(at.x, at.z, 1.6, 0x67e8f9, 0.7, 0.5);
+    } else if (kind === 'rally') {
+      this.disc(at.x, at.z, radius, 0xfbbf24, 1.2, 0.22);
+    } else if (kind === 'blast') {
+      // the explosion draws itself
+    } else if (kind === 'yank') {
+      if (v) this.thread(new T.Vector3(v.x, 1.4, v.z), new T.Vector3(at.x, 1.2, at.z), 0.45);
+    } else if (kind === 'jam') {
       this.disc(at.x, at.z, radius, 0xffe066, 0.6, 0.5);
       const ring = new T.Mesh(BALL, glow(0xffe066, 0.35, { wireframe: true }));
       ring.position.set(at.x, 0.5, at.z);
@@ -591,10 +637,11 @@ export class View {
     } else if (e.type === 'scrapped') {
       const v = this.units.get(e.id);
       if (!v) return;
-      this.units.delete(e.id); this.selected.delete(e.id); this.scene.remove(v.root);
+      this.units.delete(e.id); this.selected.delete(e.id); this.scene.remove(v.root); if (v.shield) this.scene.remove(v.shield);
       this.sparks(new T.Vector3(e.x, 1, e.z), 0xffc078, 16, 9);
     }
     else if (e.type === 'ability') this.ability(e);
+    else if (e.type === 'warn') this.warn(e);
     else if (e.type === 'swing') this.swing(e);
   }
 
@@ -704,6 +751,7 @@ export class View {
     });
     const post = sim.teams.A;
     this.shields(now);
+    this.telltales();
     this.aid.visible = sim.kinds('A').some((type) => post.habits[type]?.hurt);
     this.aid.position.set(post.aid.x, 0, post.aid.z);
     for (const { h, g } of this.heaps) {
@@ -781,6 +829,8 @@ const BALL = new T.SphereGeometry(1, 12, 8);
 const CUBE = new T.BoxGeometry(1, 1, 1);
 const PIPE = new T.CylinderGeometry(0.5, 0.5, 1, 10);
 const DOME = new T.SphereGeometry(1, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2);
+const RING = new T.RingGeometry(0.93, 1, 48);
+const PLATE = new T.PlaneGeometry(2.6, 2.2);
 const DISC = new T.CircleGeometry(1, 40);
 const TUBE = new T.CylinderGeometry(1, 1, 1, 40, 1, true);
 const CAGE = new T.IcosahedronGeometry(1, 1);

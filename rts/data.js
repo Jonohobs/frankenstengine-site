@@ -17,6 +17,9 @@ export const HABITS = {
   work: { dig: 'Dig scrap', mend: 'Build and mend first', guard: 'Wait for orders' }, // workers with no orders
   first: { near: 'Whoever is closest', weak: 'The weakest', heavy: 'The toughest', hero: 'Heroes', base: 'Buildings' },
 };
+// Ultimates charge by fighting (and slowly by themselves), and wind up before they land.
+export const ULT = { trickle: 90, damage: 900, heal: 700, windup: 1, fizzle: 0.5 };
+
 export const HABIT = { idle: 'guard', first: 'near', hurt: 0, powers: true };
 export const LULL = 8; // seconds a unit waits where you sent it before going back to its habits
 export const AID = { back: 0.9, radius: 6, heal: 8, calm: 3 };
@@ -41,11 +44,13 @@ export const UNITS = {
   saboteur: {
     name: 'Saboteur', role: 'Rifle', team: 'A', hp: 70, speed: 5.4, radius: 0.55, height: 2, eye: 1.65,
     range: 17, damage: 8, cooldown: 0.5, accuracy: 0.72, cost: 50, trainTime: 4,
+    abilities: { power: { name: 'Grenade', kind: 'blast', cooldown: 12, reach: 22, radius: 3.5, damage: 50, tip: 'Blow up a small patch where you aim' } },
     hands: { damage: 17, cooldown: 0.12, mag: 30, reload: 1.3, spread: 0.012, fov: 72, scopeFov: 22 },
   },
   breaker: {
     name: 'Breaker', role: 'Heavy walker', team: 'A', hp: 300, speed: 3.6, radius: 1.3, height: 3.1, eye: 2.9,
     range: 15, damage: 30, cooldown: 1.4, accuracy: 0.85, splash: 2.6, cost: 160, trainTime: 11, supply: 2,
+    abilities: { power: { name: 'Stomp', kind: 'jam', cooldown: 14, radius: 6, time: 1.5, damage: 40, tip: 'Stagger and hurt everyone around you' } },
     hands: { damage: 60, cooldown: 0.55, mag: 8, reload: 2.2, spread: 0.006, splash: 3.2, fov: 72, scopeFov: 34 },
   },
   // Workers carry scrap home from the heaps, and build and mend.
@@ -67,6 +72,8 @@ export const UNITS = {
     abilities: {
       move: { name: 'Charge', kind: 'charge', cooldown: 7, reach: 13, speed: 26, arc: 0.4, damage: 45, radius: 3.2, tip: 'Slam into whatever is ahead' },
       power: { name: 'Jammer', kind: 'jam', cooldown: 13, radius: 10, time: 3, tip: 'Freeze every machine around you' },
+      alt: { name: 'Guard', kind: 'guard', cooldown: 0, tip: 'Hold to block most damage from in front' },
+      ult: { name: 'Blackout', kind: 'jam', radius: 14, time: 3.5, damage: 70, tip: 'Shut down and wreck every machine near you' },
     },
   },
   spinner: {
@@ -77,6 +84,8 @@ export const UNITS = {
     abilities: {
       move: { name: 'Thread', kind: 'thread', cooldown: 4.5, reach: 32, speed: 30, arc: 3.2, tip: 'Pull yourself to where you aim, over anything' },
       power: { name: 'Web', kind: 'web', cooldown: 10, reach: 28, radius: 5.5, time: 3.5, damage: 20, tip: 'Pin everyone where you aim' },
+      alt: { name: 'Yank', kind: 'yank', cooldown: 8, reach: 26, tip: 'Drag one enemy to you' },
+      ult: { name: 'Cocoon', kind: 'web', reach: 34, radius: 9, time: 5, damage: 70, tip: 'A huge web where you aim' },
     },
   },
   architect: {
@@ -87,6 +96,8 @@ export const UNITS = {
     abilities: {
       move: { name: 'Phase', kind: 'phase', cooldown: 6, reach: 9, speed: 45, arc: 0, tip: 'Blink the way you are moving' },
       power: { name: 'Sanctuary', kind: 'heal', cooldown: 15, radius: 7, time: 7, heal: 17, tip: 'Raise a circle that heals your side and mends buildings' },
+      alt: { name: 'Mend', kind: 'mend', cooldown: 4, reach: 30, heal: 70, tip: 'Heal the comrade you aim at' },
+      ult: { name: 'Overclock', kind: 'rally', radius: 14, time: 8, tip: 'For 8 seconds your side nearby hits harder and shrugs off half the damage' },
     },
   },
   editor: {
@@ -97,6 +108,8 @@ export const UNITS = {
     abilities: {
       move: { name: 'Cut', kind: 'phase', cooldown: 7, reach: 10, speed: 45, arc: 0, tip: 'Blink the way you are moving' },
       power: { name: 'Redact', kind: 'redact', cooldown: 12, reach: 24, radius: 4.5, time: 1.8, damage: 25, tip: 'Stun everyone where you aim' },
+      alt: { name: 'Strike out', kind: 'redact', cooldown: 7, reach: 28, radius: 1.6, time: 0.4, damage: 60, tip: 'A heavy hit on one spot' },
+      ult: { name: 'Burn the Archive', kind: 'redact', reach: 28, radius: 9, time: 2, damage: 110, tip: 'Stun and burn a wide area' },
     },
   },
   sentry: {
