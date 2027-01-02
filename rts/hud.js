@@ -1,6 +1,6 @@
 // Everything around the battlefield: numbers, buttons, the map.
 import { Story } from './missions/story.js';
-import { RULES, HABITS, HACK, DOCTRINES, UNITS, TEAMS, HALF, CAPTURE_TIME } from './data.js';
+import { RULES, HABITS, HACK, DOCTRINES, UNITS, TEAMS, HALF, CAPTURE_TIME, ITEMS, LOOT, BELT } from './data.js';
 
 const $ = (id) => document.getElementById(id);
 const GREEN = '#22c55e', RED = '#ef4444', GREY = '#8d8aa8';
@@ -12,7 +12,8 @@ const ICONS = {
   jam: 'M12 2v5M12 17v5M2 12h5M17 12h5M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3', blast: 'M12 8a7 7 0 100 14 7 7 0 000-14zM15 9l3-4 3 1',
   web: 'M12 2v20M2 12h20M5 5l14 14M19 5L5 19M12 7l5 5-5 5-5-5z', thread: 'M4 20L18 6M11 5h8v8', yank: 'M20 4L9 15M9 7v8h8M5 19h2',
   mend: 'M9 4h6v5h5v6h-5v5H9v-5H4V9h5z', phase: 'M4 5l7 7-7 7M13 5l7 7-7 7', heal: 'M12 2a10 10 0 100 20 10 10 0 000-20zM12 7v10M7 12h10',
-  rally: 'M12 2l3 7h7l-6 4 3 8-7-5-7 5 3-8-6-4h7z', redact: 'M3 9h18v6H3z',
+  rally: 'M12 2l3 7h7l-6 4 3 8-7-5-7 5 3-8-6-4h7z', song: 'M9 18V5l10-2v13M9 18a3 3 0 11-6 0 3 3 0 016 0zM19 16a3 3 0 11-6 0 3 3 0 016 0z',
+  lure: 'M4 9h4l5-4v14l-5-4H4zM17 9a5 5 0 010 6', decoys: 'M8 8a3 3 0 100-6 3 3 0 000 6zM16 10a3 3 0 100-6 3 3 0 000 6zM2 20c0-8 12-8 12 0M12 21c0-7 10-7 10 0', redact: 'M3 9h18v6H3z',
 };
 const icon = (kind) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[kind] ?? ICONS.attack}"/></svg>`;
 
@@ -37,9 +38,21 @@ export class Hud {
     this.builds = TEAMS.A.builds.map((type, i) => option(type, i + 1, () => game.command.planFor(type)));
     $('trains').append(...this.trains.map((o) => o.b));
     $('builds').append(...this.builds.map((o) => o.b));
+    const belt = document.createElement('button');
+    belt.innerHTML = `<span>Conveyor belt <kbd>${TEAMS.A.builds.length + 1}</kbd></span><em>${BELT.price}/m</em>`;
+    belt.title = 'Ride it, and workers send scrap home on it';
+    belt.addEventListener('click', () => game.command.planBelt());
+    $('builds').append(this.belt = belt);
+    $('use-item').addEventListener('click', (e) => { e.currentTarget.blur(); game.sim.useItem(game.soldier.id); });
+    $('send-item').addEventListener('click', (e) => { e.currentTarget.blur(); game.sendLoot(game.soldier.id); });
     for (const name of ['train', 'build']) $(`tab-${name}`).addEventListener('click', () => this.tab(name));
     this.tab('train');
     this.habits = {};
+    // On while you're learning the moves. It's remembered once you switch it off.
+    this.practice = true;
+    try { this.practice = localStorage.getItem('rts-practice') !== 'off'; } catch { /* private window */ }
+    $('practice').addEventListener('click', (e) => { e.currentTarget.blur(); this.togglePractice(); });
+    $('practice').textContent = this.practiceLabel();
     try { this.habits = JSON.parse(localStorage.getItem('rts-habits')) ?? {}; } catch { /* private window: start fresh */ }
     for (const id of ['habits', 'habits-done']) $(id).addEventListener('click', () => this.orders());
     $('trip').addEventListener('click', () => game.trip());
@@ -75,12 +88,22 @@ export class Hud {
       const a = abilities[slot];
       if (a) rows.push([key, a.kind, slot === 'ult' ? `${a.name}, ultimate` : a.name, slot === 'ult' ? `${a.tip}. Charges as you fight` : a.tip]);
     }
+    if (u.type === 'larper') rows.push(['Space', 'phase', 'Backflip', 'Flip up and back, out of reach']);
     if (!abilities.alt && hands.scopeFov) rows.push(['Right mouse', 'heal', 'Scope', 'Hold to zoom in']);
     box.querySelector('ul').innerHTML = rows.map(([key, kind, name, tip]) => `<li>${icon(kind)}<kbd>${key}</kbd><b>${name}</b><small>${tip}</small></li>`).join('');
     text('kit-name', u.def.name);
     box.hidden = false;
     clearTimeout(this.kitTimer);
     this.kitTimer = setTimeout(() => { box.hidden = true; }, 12000);
+  }
+
+  practiceLabel() { return `Cooldowns ${this.practice ? 'off' : 'on'} (O)`; }
+
+  togglePractice() {
+    this.practice = !this.practice;
+    if (this.game.sim) this.game.sim.practice = this.practice;
+    $('practice').textContent = this.practiceLabel();
+    try { localStorage.setItem('rts-practice', this.practice ? 'on' : 'off'); } catch { /* same */ }
   }
 
   toggleKit() {
@@ -211,6 +234,8 @@ export class Hud {
       if (note.textContent !== label) note.textContent = label;
     }
 
+    this.belt.classList.toggle('on', this.game.command.plan === 'belt');
+
     const squad = [...view.selected].map((id) => sim.units.get(id)).filter(Boolean);
     const one = this.game.command.building;
     const kinds = {};
@@ -240,6 +265,11 @@ export class Hud {
 
     const u = this.game.soldier.unit;
     if (!u) this.kitFor = null;
+    $('pouch').hidden = !u?.item;
+    if (u?.item) {
+      text('item-name', `${ITEMS[u.item].name}: ${ITEMS[u.item].tip.toLowerCase()}`);
+      text('courier-price', LOOT.courier);
+    }
     const look = u && this.game.soldier.gaze();
     $('swap').hidden = !look;
     if (look) text('swap-name', look.def.name);
@@ -265,7 +295,7 @@ export class Hud {
         const n = b.querySelector('i'), label = left === 0 ? '' : slot === 'ult' ? `${Math.floor(u.charge * 100)}%` : String(Math.ceil(left));
         if (n.textContent !== label) n.textContent = label;
       }
-      const held = sim.time < u.stunUntil ? 'Redacted' : sim.time < u.rootUntil ? 'Pinned' : '';
+      const held = sim.time < u.stunUntil ? 'Redacted' : sim.time < u.rootUntil ? 'Pinned' : u.hang > sim.time ? 'Hanging. Shift or Space to drop' : '';
       text('held', held || (u.def.worker ? sim.handJob(u) : ''));
     }
     this.signs();
@@ -303,6 +333,13 @@ export class Hud {
     const { sim, view, command } = this.game, g = this.map, n = 200, k = n / (HALF * 2);
     const X = (v) => (v + HALF) * k;
     g.clearRect(0, 0, n, n);
+    g.fillStyle = '#7d64b8';
+    for (const p of sim.plateaus) g.fillRect(X(p.x - p.w / 2), X(p.z - p.d / 2), p.w * k, p.d * k);
+    for (const b of sim.belts) {
+      g.strokeStyle = paint(b.team); g.lineWidth = 2;
+      g.beginPath(); g.moveTo(X(b.x1), X(b.z1)); g.lineTo(X(b.x2), X(b.z2)); g.stroke();
+    }
+    for (const l of sim.loot) { g.fillStyle = '#fff'; g.fillRect(X(l.x) - 1.5, X(l.z) - 1.5, 3, 3); }
     g.fillStyle = '#5a4a86';
     for (const o of sim.obstacles) g.fillRect(X(o.x - o.w / 2), X(o.z - o.d / 2), o.w * k, o.d * k);
     g.fillStyle = '#f9a23c';

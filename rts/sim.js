@@ -7,7 +7,7 @@
 // so a networked game only has to carry these calls.
 import {
   UNITS, TEAMS, SKIRMISH, MAX_SUPPLY, POINT_INCOME, CAPTURE_TIME, CAPTURE_RADIUS, HALF, STEP,
-  HEROES, heroReturn, HEAP_RADIUS, START, HABIT, WAVE, LULL, AID, HAUL, SHIELD, DOCTRINES, HACK, WEAR, ULT, REFUND, GAP,
+  HEROES, heroReturn, HEAP_RADIUS, START, HABIT, HANG, HASTE, HACK_WALL, BARREL, LOOT, ITEMS, BELT, FLIP, HIGH, heightAt, rampOf, WAVE, LULL, AID, HAUL, SHIELD, DOCTRINES, HACK, WEAR, ULT, REFUND, GAP,
 } from './data.js';
 
 export const other = (team) => (team === 'A' ? 'B' : 'A');
@@ -17,6 +17,12 @@ const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 export const half = (b) => b.def ? b.def.radius * 0.85 : HEAP_RADIUS * 0.85;
 /** How far a point is from the edge of that square. */
 const edge = (p, b, h = half(b)) => Math.hypot(Math.max(0, Math.abs(p.x - b.x) - h), Math.max(0, Math.abs(p.z - b.z) - h));
+/** The nearest point to p on a line from (x1, z1) to (x2, z2): how far along, and how far off. */
+function along(p, b) {
+  const dx = b.x2 - b.x1, dz = b.z2 - b.z1;
+  const k = Math.max(0, Math.min(1, ((p.x - b.x1) * dx + (p.z - b.z1) * dz) / (b.len * b.len)));
+  return { s: k * b.len, off: Math.hypot(b.x1 + dx * k - p.x, b.z1 + dz * k - p.z) };
+}
 const REACH = 2.1; // how close a worker has to get to work on something
 
 function rng(seed) { // mulberry32
@@ -93,6 +99,14 @@ export class Sim {
     this.pilots = new Map(); // unit id -> { ammo, reload }
     this.fallen = []; // heroes waiting to come back
     this.fields = []; // healing circles
+    this.plateaus = level.plateaus ?? [];
+    // High ground as solid blocks, for anything that travels in a straight line.
+    this.cliffs = this.plateaus.map((p) => ({ x: p.x, z: p.z, w: p.w, d: p.d, h: HIGH.height }));
+    this.loot = []; // { id, type, x, z, until }
+    this.belts = []; // { id, team, x1, z1, x2, z2, len, hp, hack }
+    this.cargo = []; // scrap riding a belt: { belt, s, scrap }
+    this.practice = false; // for whoever is hand-driving: no cooldowns, ultimate always ready
+    this.barrels = (level.barrels ?? []).map(([x, z], id) => ({ id, x, z, home: { x, z }, hp: BARREL.hp, fuse: 0, quiet: false, gone: 0 }));
     this.points = level.points.map((p, id) => ({ ...p, id, owner: null, claim: null, progress: 0 }));
     this.teams = {};
     for (const [key, t] of Object.entries(TEAMS)) {
@@ -145,7 +159,7 @@ export class Sim {
     const u = {
       id: this.nextId++, type, def, team, x, z, hp: def.hp, yaw: team === 'A' ? 2.3 : -0.8, vx: 0, vz: 0,
       order: { type: 'idle' }, guard: { x, z }, target: null, cooldown: this.random() * 0.4,
-      y: 0, vy: 0, leap: null, stunUntil: 0, rootUntil: 0, ready: { move: 0, power: 0, alt: 0 }, charge: 0, casting: null, boostUntil: 0, guarding: false,
+      y: 0, vy: 0, leap: null, stunUntil: 0, rootUntil: 0, ready: { move: 0, power: 0, alt: 0 }, charge: 0, casting: null, boostUntil: 0, guarding: false, hang: 0, hasteUntil: 0, lured: null, fake: 0, hack: 0, floor: 0, item: null, trick: null,
       carry: 0, load: 0, heap: null, dest: null, stuck: 0, jam: 0, asideUntil: 0, hurtAt: -99, hurtBy: null, firedAt: -99, agent: null,
     };
     if (def.building) {
@@ -154,6 +168,7 @@ export class Sim {
     } else {
       const p = this.nav.closest(x, z) ?? { x, z };
       u.x = p.x; u.z = p.z;
+      u.floor = this.ground(p.x, p.z);
       u.guard = { ...p };
       u.agent = this.nav.add(p.x, p.z, def);
     }
@@ -167,13 +182,22 @@ export class Sim {
       if (!u.agent || u.leap || edge(u, b) > 0.9) continue;
       const p = this.nav.closest(u.x, u.z);
       if (!p) continue;
-      u.agent.teleport({ x: p.x, y: 0, z: p.z });
-      u.x = p.x; u.z = p.z; u.dest = null;
+      this.teleport(u, p);
+      u.dest = null;
     }
   }
 
-  /** Everyone who fights: no buildings, no workers. */
-  army(team) { return [...this.units.values()].filter((u) => u.team === team && !u.def.building && !u.def.worker); }
+  ground(x, z) { return heightAt(this.plateaus, x, z); }
+  teleport(u, p) {
+    u.x = p.x; u.z = p.z; u.floor = this.ground(p.x, p.z);
+    u.agent.teleport({ x: p.x, y: u.floor, z: p.z });
+  }
+
+  /** Everyone who fights: no buildings, no workers, no couriers. */
+  army(team) { return [...this.units.values()].filter((u) => u.team === team && !u.def.building && !u.def.worker && !u.fake && !u.def.courier); }
+
+  /** How many points with this perk a team holds. */
+  holds(team, perk) { return this.points.filter((p) => p.owner === team && p.perk === perk).length; }
   recruits(team) { return this.army(team).filter((u) => !u.def.hero); }
   workers(team) { return [...this.units.values()].filter((u) => u.team === team && u.def.worker); }
   buildings(team, type) { return [...this.units.values()].filter((u) => u.team === team && u.def.building && (!type || u.type === type)); }
@@ -185,7 +209,7 @@ export class Sim {
     for (const u of this.units.values()) {
       if (u.team !== team) continue;
       if (u.def.building) for (const j of u.queue) n += UNITS[j.type].supply ?? 1;
-      else if (!u.def.hero) n += u.def.supply ?? 1;
+      else if (!u.def.hero && !u.fake && !u.def.courier) n += u.def.supply ?? 1;
     }
     return n;
   }
@@ -224,6 +248,10 @@ export class Sim {
     for (const o of this.obstacles) if (gap(o, o.w / 2, o.d / 2) < GAP) return 'blocked';
     for (const o of this.heaps) if (o.left > 0 && gap(o, half(o), half(o)) < GAP) return 'blocked';
     for (const p of this.points) if (gap(p, 0, 0) < CAPTURE_RADIUS) return 'blocked';
+    for (const p of this.plateaus) {
+      for (const o of [p, rampOf(p)]) if (gap(o, o.w / 2, o.d / 2) < GAP) return 'blocked';
+    }
+    for (const b of this.belts) if (along({ x, z }, b).off < h + 1) return 'blocked';
     for (const b of this.units.values()) {
       if (b.def.building ? gap(b, half(b), half(b)) < GAP : b.team !== team && gap(b, 0, 0) < 1.5) return 'blocked';
     }
@@ -443,7 +471,7 @@ export class Sim {
   }
 
   movable(ids) {
-    return ids.map((id) => this.units.get(id)).filter((u) => u && !u.def.building && !this.pilots.has(u.id));
+    return ids.map((id) => this.units.get(id)).filter((u) => u && !u.def.building && !u.def.courier && !this.pilots.has(u.id));
   }
 
   // ---- piloting a unit by hand ----
@@ -464,6 +492,7 @@ export class Sim {
     const u = this.units.get(id);
     if (!this.pilots.delete(id) || !u) return;
     u.guarding = false;
+    u.hang = 0;
     u.agent.updateFlags = 7;
     u.agent.maxSpeed = u.def.speed;
     u.guard = { x: u.x, z: u.z };
@@ -480,12 +509,20 @@ export class Sim {
     if (!u) return;
     u.yaw = yaw;
     const held = this.time < u.stunUntil || this.time < u.rootUntil;
-    const speed = held ? 0 : u.def.speed * (u.guarding ? 0.55 : sprint && !u.def.hero ? 1.55 : 1.15);
+    const speed = held || u.hang > this.time ? 0 : u.def.speed * (u.hasteUntil > this.time ? HASTE : 1) * (u.guarding ? 0.55 : sprint && !u.def.hero ? 1.55 : 1.15);
     u.dest = null;
     u.heading = Math.hypot(dx, dz) > 0.1 ? { x: dx, z: dz } : null;
-    u.agent.maxSpeed = u.def.speed * 1.6;
-    u.agent.requestMoveVelocity({ x: dx * speed, y: 0, z: dz * speed });
+    u.agent.maxSpeed = u.def.speed * 1.6 + BELT.speed;
+    if (this.tricking(u) === 'flip' && !held) { // a backflip carries you back the way you were facing
+      dx = -Math.sin(yaw); dz = -Math.cos(yaw);
+    }
+    const pace = this.tricking(u) === 'flip' && !held ? u.def.speed * FLIP.back : speed;
+    const ride = this.push(u);
+    u.agent.requestMoveVelocity({ x: dx * pace + ride.x, y: 0, z: dz * pace + ride.z });
   }
+
+  /** Which stunt someone is in the middle of, if any. */
+  tricking(u) { return u.trick && this.time < u.trick.at + u.trick.time ? u.trick.kind : null; }
 
   /** Hold a guard up, or drop it. */
   block(id, on) {
@@ -495,7 +532,12 @@ export class Sim {
 
   jump(id) {
     const u = this.piloted(id);
-    if (u && u.y === 0 && !u.leap) u.vy = 8.4;
+    if (u && u.hang) u.hang = 0; // let go
+    else if (u && u.y === 0 && !u.leap) {
+      const flip = u.type === 'larper' && this.time >= u.stunUntil && this.time >= u.rootUntil;
+      if (flip) u.trick = { kind: 'flip', at: this.time, time: FLIP.time };
+      u.vy = flip ? FLIP.jump : 8.4;
+    }
   }
 
   reload(id) {
@@ -508,15 +550,21 @@ export class Sim {
   /** What a ray from a team's side runs into first: { at, unit }. */
   trace(team, origin, dir, reach = 120) {
     let best = reach, unit = null;
-    for (const o of this.obstacles) { const t = rayBox(origin, dir, o, best); if (t !== null) best = t; }
+    for (const list of [this.obstacles, this.cliffs]) for (const o of list) { const t = rayBox(origin, dir, o, best); if (t !== null) best = t; }
     if (dir.y < 0) best = Math.min(best, -origin.y / dir.y);
     for (const e of this.units.values()) {
       if (e.team === team) continue;
-      const from = { x: origin.x, y: origin.y - e.y, z: origin.z };
+      const from = { x: origin.x, y: origin.y - e.y - e.floor, z: origin.z };
       const t = rayCylinder(from, dir, e, e.def.radius * (e.def.building ? 0.85 : 1.1), e.def.height, best);
       if (t !== null && t < best) { best = t; unit = e; }
     }
-    return { unit, at: { x: origin.x + dir.x * best, y: origin.y + dir.y * best, z: origin.z + dir.z * best } };
+    let barrel = null;
+    for (const b of this.barrels) {
+      if (b.gone) continue;
+      const t = rayCylinder(origin, dir, b, BARREL.radiusHit, BARREL.height, best);
+      if (t !== null && t < best) { best = t; barrel = b; unit = null; }
+    }
+    return { unit, barrel, at: { x: origin.x + dir.x * best, y: origin.y + dir.y * best, z: origin.z + dir.z * best } };
   }
 
   /** Pull the trigger. A shot goes exactly where the ray points; returns whoever it hit. */
@@ -529,9 +577,10 @@ export class Sim {
     p.ammo--;
     u.cooldown = hands.cooldown;
     u.firedAt = this.time;
-    const { unit: hit, at: to } = this.trace(u.team, origin, dir);
+    const { unit: hit, barrel, at: to } = this.trace(u.team, origin, dir);
     this.emit('shot', { id, unit: u.type, team: u.team, to, hit: !!hit, hands: true });
     if (hands.splash) this.explode(to, hands.splash, hands.damage, u, hit);
+    else if (barrel) this.strike(barrel, hands.damage, u);
     else if (hit) this.damage(hit, hands.damage, u);
     if (p.ammo === 0) this.reload(id);
     return hit;
@@ -543,6 +592,10 @@ export class Sim {
     u.cooldown = cooldown;
     u.firedAt = this.time;
     const face = Math.atan2(dir.x, dir.z);
+    for (const b of this.barrels) {
+      const off = Math.atan2(b.x - u.x, b.z - u.z) - face;
+      if (!b.gone && dist(u, b) < reach + 0.8 && Math.abs(Math.atan2(Math.sin(off), Math.cos(off))) < arc) this.strike(b, damage, u);
+    }
     let first = null;
     for (const e of [...this.units.values()]) {
       if (e.team === u.team || dist(u, e) - e.def.radius > reach) continue;
@@ -561,7 +614,10 @@ export class Sim {
   /** Use an ability ('move', 'power', 'alt' or 'ult') towards a point on the ground. Returns whether it went off. */
   use(id, slot, point) {
     const u = this.units.get(id), a = u?.def.abilities?.[slot];
-    if (!a || a.kind === 'guard' || this.time < (u.ready[slot] ?? 0) || this.time < u.stunUntil || u.leap || u.casting || this.winner) return false;
+    // Pressing again mid-swing cuts the swing short, and once more drops you.
+    if (slot === 'move' && a?.kind === 'thread' && (u.leap?.ability === a || u.hang > this.time)) return this.snap(u);
+    const free = this.practice && this.pilots.has(id);
+    if (!a || a.kind === 'guard' || (!free && this.time < (u.ready[slot] ?? 0)) || this.time < u.stunUntil || u.leap || u.casting || this.winner) return false;
     if (slot === 'ult' && u.charge < 1) return false;
     if (slot === 'move' && this.time < u.rootUntil) return false;
     const d = Math.max(0.01, dist(u, point));
@@ -569,7 +625,7 @@ export class Sim {
     const at = { x: u.x + (point.x - u.x) * k, z: u.z + (point.z - u.z) * k };
 
     if (slot === 'ult') { // winds up first, so that the other side can see it coming
-      const around = a.kind === 'jam' || a.kind === 'rally';
+      const around = a.kind === 'jam' || a.kind === 'rally' || a.kind === 'decoys';
       u.casting = { at: around ? null : at, until: this.time + ULT.windup };
       this.emit('warn', { id, team: u.team, at: around ? { x: u.x, z: u.z } : at, radius: a.radius, time: ULT.windup });
       return true;
@@ -577,19 +633,33 @@ export class Sim {
     if (slot === 'move') {
       let to = at;
       if (a.kind !== 'thread') { // along the ground: stop at the first rock
-        const from = { x: u.x, y: 1.2, z: u.z }, dir = { x: (at.x - u.x) / (d * k), y: 0, z: (at.z - u.z) / (d * k) };
+        const from = { x: u.x, y: u.floor + 1.2, z: u.z }, dir = { x: (at.x - u.x) / (d * k), y: 0, z: (at.z - u.z) / (d * k) };
         let far = d * k;
-        for (const o of this.obstacles) { const t = rayBox(from, dir, o, far); if (t !== null) far = Math.max(0, t - 1); }
+        for (const list of [this.obstacles, this.cliffs]) for (const o of list) { const t = rayBox(from, dir, o, far); if (t !== null) far = Math.max(0, t - 1); }
         to = { x: u.x + dir.x * far, z: u.z + dir.z * far };
       }
       to = this.nav.closest(clamp(to.x), clamp(to.z));
       if (!to || dist(u, to) < 1) return false;
       const time = dist(u, to) / a.speed;
       u.leap = { from: { x: u.x, y: u.y, z: u.z }, to, t: 0, time, arc: a.arc * Math.min(1, dist(u, to) / 14), ability: a };
+      if (u.type === 'larper') u.trick = { kind: 'roll', at: this.time, time };
       this.halt(u);
     } else if (!this.effect(u, a, at)) return false;
-    u.ready[slot] = this.time + a.cooldown;
+    u.ready[slot] = free ? 0 : this.time + a.cooldown;
     this.emit('ability', { id, team: u.team, kind: a.kind, slot, from: { x: u.x, z: u.z }, at: u.leap?.to ?? at, radius: a.radius, time: a.time });
+    return true;
+  }
+
+  /** Stop a thread swing where it is and hang there, or let go. */
+  snap(u) {
+    if (!u.leap) { u.hang = 0; return true; }
+    const to = this.nav.closest(clamp(u.x), clamp(u.z));
+    if (!to) return false;
+    u.leap = null;
+    u.y = Math.max(1.5, u.y); u.vy = 0;
+    this.teleport(u, to);
+    u.dest = null;
+    u.hang = this.time + HANG;
     return true;
   }
 
@@ -615,6 +685,22 @@ export class Sim {
     } else if (a.kind === 'heal') {
       at.x = u.x; at.z = u.z;
       this.fields.push({ x: u.x, z: u.z, team: u.team, radius: a.radius, heal: a.heal, until: this.time + a.time });
+    } else if (a.kind === 'song') {
+      at.x = u.x; at.z = u.z;
+      for (const e of this.near(u, a.radius, u.team)) if (!e.def.building) e.hasteUntil = this.time + a.time;
+    } else if (a.kind === 'lure') {
+      for (const e of foes(a.radius)) if (!e.def.building && !e.def.hero && !this.pilots.has(e.id)) e.lured = { x: at.x, z: at.z, until: this.time + a.time };
+    } else if (a.kind === 'decoys') {
+      at.x = u.x; at.z = u.z;
+      const foe = this.teams[other(u.team)].hq, kind = u.team === 'A' ? 'saboteur' : 'sentry';
+      for (let i = 0; i < 6; i++) {
+        const angle = (i / 6) * Math.PI * 2;
+        const to = this.nav.closest(clamp(u.x + Math.cos(angle) * 3), clamp(u.z + Math.sin(angle) * 3));
+        if (!to) continue;
+        const ghost = this.spawn(kind, u.team, to.x, to.z);
+        ghost.fake = this.time + a.time;
+        ghost.order = { type: 'amove', x: foe.x, z: foe.z };
+      }
     } else if (a.kind === 'rally') {
       at.x = u.x; at.z = u.z;
       for (const e of this.near(u, a.radius, u.team)) if (!e.def.building) e.boostUntil = this.time + a.time;
@@ -627,6 +713,14 @@ export class Sim {
       this.gain(u, healed / ULT.heal);
       at.x = e.x; at.z = e.z;
     } else if (a.kind === 'yank') {
+      const keg = closest(this.barrels.filter((b) => !b.gone && dist(b, at) < 3));
+      const mark = keg && this.nearest([...this.units.values()].filter((e) => e.team !== u.team && dist(e, keg) < BARREL.throw), keg);
+      if (mark) { // thrown at whoever is nearest it, fuse lit
+        keg.x = mark.x; keg.z = mark.z;
+        at.x = mark.x; at.z = mark.z;
+        if (!keg.fuse) this.light(keg, u);
+        return true;
+      }
       const e = closest(foes(3).filter((e) => !e.def.building && !e.leap));
       if (!e) return false;
       const d = Math.max(0.01, dist(u, e)), gap = u.def.radius + e.def.radius + 1;
@@ -640,7 +734,20 @@ export class Sim {
   }
 
   gain(u, amount) {
-    if (u.def.abilities?.ult && !u.casting) u.charge = Math.min(1, u.charge + amount);
+    if (u.def.abilities?.ult && !u.casting) u.charge = Math.min(1, u.charge + amount * (this.holds(u.team, 'charge') ? 2 : 1));
+  }
+
+  /** A hero standing by an enemy barricade turns it to their side. */
+  tamper(dt) {
+    for (const w of this.units.values()) {
+      if (w.type !== 'wall' || w.built < 1) continue;
+      const by = [...this.units.values()].find((h) => h.team !== w.team && h.def.hero && !h.fake && this.time >= h.stunUntil && dist(h, w) < w.def.radius + 2.5);
+      w.hack = by ? w.hack + dt : Math.max(0, w.hack - dt);
+      if (w.hack < HACK_WALL) continue;
+      w.team = other(w.team);
+      w.hack = 0;
+      this.emit('hacked', { id: w.id, team: w.team });
+    }
   }
 
   /** Charge ultimates, and let off any that have finished winding up. */
@@ -648,6 +755,7 @@ export class Sim {
     for (const u of this.units.values()) {
       if (!u.def.abilities?.ult) continue;
       this.gain(u, dt / ULT.trickle);
+      if (this.practice && this.pilots.has(u.id) && !u.casting) u.charge = 1;
       if (!u.casting || this.time < u.casting.until) continue;
       const a = u.def.abilities.ult, at = u.casting.at ?? { x: u.x, z: u.z };
       this.effect(u, a, at);
@@ -663,6 +771,7 @@ export class Sim {
 
   stun(u, time, by) {
     u.stunUntil = Math.max(u.stunUntil, this.time + time);
+    u.hang = 0;
     if (u.casting) { // a stun spoils an ultimate that is winding up
       u.casting = null;
       u.charge = ULT.fizzle;
@@ -677,7 +786,9 @@ export class Sim {
     if (!this.habit(u).powers) return;
     const { move, power, alt, ult } = u.def.abilities;
     if (ult && u.charge >= 1 && !u.casting) {
-      if (ult.kind === 'rally') {
+      if (ult.kind === 'decoys') {
+        if (foe && dist(u, foe) < 20) this.use(u.id, 'ult', u);
+      } else if (ult.kind === 'rally') {
         if (foe && this.near(u, ult.radius, u.team).filter((e) => !e.def.building).length > 3) this.use(u.id, 'ult', u);
       } else if (ult.kind === 'jam') {
         if (this.near(u, ult.radius * 0.7, other(u.team)).filter((e) => !e.def.building).length > 2) this.use(u.id, 'ult', u);
@@ -695,6 +806,8 @@ export class Sim {
         if (close.length > 2 || close.some((e) => e.def.radius > 1 || e.def.building)) this.use(u.id, 'power', u);
       } else if (power.kind === 'web' || power.kind === 'redact') {
         if (foe && !foe.def.building && dist(u, foe) < power.reach && this.near(foe, power.radius, foe.team).length > 1) this.use(u.id, 'power', foe);
+      } else if (power.kind === 'song') {
+        if (foe && this.near(u, power.radius, u.team).filter((e) => !e.def.building).length > 3) this.use(u.id, 'power', u);
       } else if (power.kind === 'blast') {
         if (foe && dist(u, foe) < power.reach && (foe.def.building || this.near(foe, power.radius, foe.team).length > 1)) this.use(u.id, 'power', foe);
       } else if (power.kind === 'heal') {
@@ -723,6 +836,11 @@ export class Sim {
     this.power(dt);
     this.listen(dt);
     this.ultimates(dt);
+    this.tamper(dt);
+    this.scavenge();
+    this.conveyors(dt);
+    this.powder();
+    for (const u of [...this.units.values()]) if (u.fake && this.time >= u.fake) this.remove(u);
     for (const u of this.units.values()) this.think(u, dt);
     this.nav.update(dt);
     for (const u of this.units.values()) if (u.agent) this.follow(u);
@@ -803,6 +921,12 @@ export class Sim {
     if (o.type !== 'harvest') return false;
     if (u.carry >= u.def.carry) {
       const home = this.nearest(this.buildings(u.team).filter((b) => b.def.dropoff && b.built === 1), u);
+      const belt = this.ride(u, home);
+      if (belt) {
+        const start = { x: belt.x1, z: belt.z1 };
+        if (dist(u, start) > 1.6) this.go(u, start); else this.load(u, belt);
+        return true;
+      }
       if (!home || !this.approach(u, home)) return true;
       this.deliver(u);
       return true;
@@ -849,6 +973,8 @@ export class Sim {
     const home = u.carry > 0 && near(this.buildings(u.team).filter((b) => b.def.dropoff && b.built === 1));
     const heap = near(this.heaps.filter((h) => h.left > 0));
     if (!job && home) { this.deliver(u); return; }
+    const belt = !job && u.carry > 0 && this.belts.find((b) => b.team === u.team && Math.hypot(b.x1 - u.x, b.z1 - u.z) < 1.8);
+    if (belt) { this.load(u, belt); return; }
     if (!job && !(heap && u.carry < u.def.carry)) return;
     const { order, dest, yaw } = u;
     u.order = job ? { type: 'build', id: job.id } : { type: 'harvest', id: heap.id };
@@ -883,6 +1009,208 @@ export class Sim {
       this.emit('returned', { id: u.id, team: h.team, unit: h.type });
       return false;
     });
+  }
+
+  // ---- loot ----
+
+  /** Whatever was carried falls, and heroes and heavies leave something of their own. */
+  spill(u) {
+    if (u.item) this.drop(u.item, u);
+    if (u.def.courier) return;
+    if (!u.def.hero && u.def.radius <= 1 && this.random() >= LOOT.chance) return;
+    const types = Object.keys(ITEMS);
+    this.drop(types[Math.floor(this.random() * types.length)], u);
+  }
+
+  drop(type, at) {
+    const p = this.nav.closest(at.x, at.z) ?? at;
+    this.loot.push({ id: this.nextId++, type, x: p.x, z: p.z, until: this.time + LOOT.stays });
+  }
+
+  /** Heroes, and anyone driven by hand, pick up what they walk over. The computer's heroes use it when it helps. */
+  scavenge() {
+    this.loot = this.loot.filter((l) => this.time < l.until);
+    for (const u of this.units.values()) {
+      if (u.fake || !(u.def.hero || this.pilots.has(u.id))) continue;
+      if (u.item) {
+        if (!this.pilots.has(u.id) && this.helps(u, u.item)) this.useItem(u.id);
+        continue;
+      }
+      if (u.y > 1) continue;
+      const i = this.loot.findIndex((l) => dist(l, u) < LOOT.reach && Math.abs(this.ground(l.x, l.z) - u.floor) < 1);
+      if (i < 0) continue;
+      u.item = this.loot.splice(i, 1)[0].type;
+      this.emit('picked', { id: u.id, team: u.team, item: u.item });
+    }
+  }
+
+  helps(u, item) {
+    if (item === 'medkit') return u.def.hp - u.hp >= ITEMS.medkit.heal * 0.8;
+    if (item === 'cell') return !!u.def.abilities?.ult && u.charge < 1 && !u.casting;
+    return this.time - u.hurtAt < 1;
+  }
+
+  /** Use what you're carrying. */
+  useItem(id) {
+    const u = this.units.get(id), item = u && ITEMS[u.item];
+    if (!item || this.winner) return false;
+    if (u.item === 'medkit') u.hp = Math.min(u.def.hp, u.hp + item.heal);
+    else if (u.item === 'cell') {
+      if (!u.def.abilities?.ult) return false;
+      u.charge = 1;
+    } else u.boostUntil = Math.max(u.boostUntil, this.time + item.time);
+    this.emit('used', { id, team: u.team, item: u.item });
+    u.item = null;
+    return true;
+  }
+
+  /** Who on your side could take a delivery: driven by hand first, then the worst hurt. */
+  recipient(team, not) {
+    const free = [...this.units.values()].filter((v) => v.team === team && v.id !== not && v.def.hero && !v.fake && !v.item);
+    const rank = (v) => (this.pilots.has(v.id) ? -1 : v.hp / v.def.hp);
+    return free.sort((a, b) => rank(a) - rank(b))[0] ?? null;
+  }
+
+  /** Call a courier to take what this unit carries to a comrade. Returns why not, or null. */
+  send(id) {
+    const u = this.units.get(id), t = u && this.teams[u.team];
+    if (!u?.item || this.winner) return 'nothing';
+    const to = this.recipient(u.team, id);
+    if (!to) return 'nobody';
+    const base = this.nearest(this.buildings(u.team).filter((b) => b.def.dropoff && b.built === 1), u);
+    if (!base) return 'nodepot';
+    if ([...this.units.values()].some((c) => c.def.courier && c.order.from === id)) return 'coming';
+    if (t.scrap < LOOT.courier) return 'scrap';
+    t.scrap -= LOOT.courier;
+    const door = this.beside(base, u);
+    const c = this.spawn('courier', u.team, door.x, door.z);
+    c.order = { type: 'fetch', from: id, to: to.id };
+    this.emit('courier', { id: c.id, team: u.team, to: to.type });
+    return null;
+  }
+
+  deliverLoot(c) {
+    if (this.time < c.stunUntil) { this.halt(c); return; }
+    c.agent.maxSpeed = c.def.speed * this.pace(c);
+    const o = c.order, from = this.units.get(o.from);
+    if (o.type === 'fetch') {
+      if (!from?.item) { this.remove(c); return; } // used or lost before it got there
+      if (dist(c, from) > from.def.radius + 1.4) { this.go(c, from); return; }
+      c.item = from.item;
+      from.item = null;
+      o.type = 'carry';
+      return;
+    }
+    let to = this.units.get(o.to);
+    if (!to || to.item) {
+      to = this.recipient(c.team, o.from);
+      if (!to) { this.drop(c.item, c); this.remove(c); return; }
+      o.to = to.id;
+    }
+    if (dist(c, to) > to.def.radius + 1.4) { this.go(c, to); return; }
+    to.item = c.item;
+    this.emit('parcel', { id: to.id, team: to.team, item: to.item });
+    this.remove(c);
+  }
+
+  // ---- belts ----
+
+  /** Lay a belt from a to b, which carries that way. Returns the belt, or why not. */
+  lay(team, a, b) {
+    const t = this.teams[team], len = dist(a, b);
+    if (this.winner) return 'unavailable';
+    if (len < BELT.min || len > BELT.max) return 'length';
+    const price = Math.ceil(len * BELT.price);
+    if (t.scrap < price) return 'scrap';
+    const solid = [...this.units.values()].filter((u) => u.def.building);
+    for (let i = 0; i <= len * 2; i++) {
+      const p = { x: a.x + ((b.x - a.x) * i) / (len * 2), z: a.z + ((b.z - a.z) * i) / (len * 2) };
+      if (Math.max(Math.abs(p.x), Math.abs(p.z)) > HALF - 1 || this.ground(p.x, p.z) > 0) return 'flat';
+      if (this.obstacles.some((o) => Math.abs(p.x - o.x) < o.w / 2 + 0.5 && Math.abs(p.z - o.z) < o.d / 2 + 0.5)) return 'flat';
+      if (solid.some((s) => edge(p, s) < 0.5) || this.heaps.some((h) => h.left > 0 && edge(p, h) < 0.5)) return 'flat';
+    }
+    t.scrap -= price;
+    const belt = { id: this.nextId++, team, x1: a.x, z1: a.z, x2: b.x, z2: b.z, len, hp: BELT.hp, hack: 0 };
+    this.belts.push(belt);
+    this.emit('laid', { id: belt.id, team });
+    return belt;
+  }
+
+  /** The belt under someone's feet, if they are standing on one. */
+  under(u) {
+    return u.floor > 0.5 || u.y > 0.5 ? undefined : this.belts.find((b) => along(u, b).off < BELT.width);
+  }
+
+  /** What the belt underfoot adds to your own walking. */
+  push(u) {
+    const b = this.under(u);
+    // The end of a belt sets you down.
+    if (!b || along(u, b).s > b.len - 0.3) return { x: 0, z: 0 };
+    return { x: ((b.x2 - b.x1) / b.len) * BELT.speed, z: ((b.z2 - b.z1) / b.len) * BELT.speed };
+  }
+
+  /** For someone the computer is walking: quicker with a belt, slower against it. */
+  pace(u) {
+    const ride = this.belts.length ? this.push(u) : null, v = Math.hypot(u.vx, u.vz);
+    if (!ride || v < 0.5) return 1;
+    return Math.max(0.5, 1 + (ride.x * u.vx + ride.z * u.vz) / v / u.def.speed);
+  }
+
+  /** A belt that would take this worker's load home with less walking. */
+  ride(u, home) {
+    const dropoffs = this.buildings(u.team).filter((b) => b.def.dropoff && b.built === 1);
+    const walk = home ? edge(u, home) : Infinity;
+    return this.belts.find((b) => b.team === u.team && Math.hypot(b.x1 - u.x, b.z1 - u.z) < Math.min(BELT.reach, walk)
+      && dropoffs.some((d) => edge({ x: b.x2, z: b.z2 }, d) < BELT.drop));
+  }
+
+  load(u, belt) {
+    this.cargo.push({ belt, s: 0, scrap: u.carry });
+    u.carry = 0;
+    u.dest = null;
+  }
+
+  wreck(at, radius, damage, by) {
+    this.belts = this.belts.filter((b) => {
+      if (b.team === by || along(at, b).off > radius) return true;
+      b.hp -= damage;
+      if (b.hp > 0) return true;
+      this.emit('broke', { id: b.id, team: b.team });
+      return false;
+    });
+  }
+
+  conveyors(dt) {
+    for (const b of this.belts) {
+      const by = [...this.units.values()].find((h) => h.team !== b.team && h.def.hero && !h.fake && this.time >= h.stunUntil && this.under(h) === b);
+      b.hack = by ? b.hack + dt : Math.max(0, b.hack - dt);
+      if (b.hack < HACK_WALL) continue;
+      // Turned round: it now runs the other way, for them.
+      [b.x1, b.z1, b.x2, b.z2] = [b.x2, b.z2, b.x1, b.z1];
+      for (const c of this.cargo) if (c.belt === b) c.s = b.len - c.s;
+      b.team = other(b.team);
+      b.hack = 0;
+      this.emit('turned', { id: b.id, team: b.team });
+    }
+    this.cargo = this.cargo.filter((c) => {
+      const b = c.belt;
+      if (!this.belts.includes(b)) return false;
+      c.s += BELT.speed * dt;
+      if (c.s < b.len) return true;
+      const home = this.buildings(b.team).some((d) => d.def.dropoff && d.built === 1 && edge({ x: b.x2, z: b.z2 }, d) < BELT.drop);
+      if (home) {
+        const paid = c.scrap * this.pay[b.team];
+        this.teams[b.team].scrap += paid;
+        this.teams[b.team].earned.push({ at: this.time, scrap: paid });
+      }
+      return false;
+    });
+    for (const l of this.loot) {
+      const b = this.belts.find((v) => along(l, v).off < BELT.width);
+      if (!b || along(l, b).s > b.len - 0.5) continue;
+      l.x += ((b.x2 - b.x1) / b.len) * BELT.speed * dt;
+      l.z += ((b.z2 - b.z1) / b.len) * BELT.speed * dt;
+    }
   }
 
   // ---- shields ----
@@ -980,9 +1308,12 @@ export class Sim {
 
   capture(dt) {
     for (const p of this.points) {
+      if (p.perk === 'heal' && p.owner) {
+        for (const u of this.units.values()) if (u.team === p.owner && !u.def.building && dist(u, p) < CAPTURE_RADIUS * 1.5) u.hp = Math.min(u.def.hp, u.hp + 10 * dt);
+      }
       let a = 0, b = 0;
       for (const u of this.units.values()) {
-        if (u.def.building || u.def.worker || dist(u, p) > CAPTURE_RADIUS) continue;
+        if (u.def.building || u.def.worker || u.def.courier || u.fake || dist(u, p) > CAPTURE_RADIUS) continue;
         if (u.team === 'A') a++; else b++;
       }
       p.contested = a > 0 && b > 0;
@@ -1014,8 +1345,11 @@ export class Sim {
       if (p.reload > 0 && (p.reload -= dt) <= 0) { p.reload = 0; p.ammo = u.def.hands.mag; }
       return;
     }
+    if (u.def.courier) return this.deliverLoot(u);
     if (!u.def.range || u.leap || u.built < 1) return;
     if (this.time < u.stunUntil) { this.halt(u); return; }
+    if (u.agent && !this.pilots.has(u.id)) u.agent.maxSpeed = u.def.speed * (u.hasteUntil > this.time ? HASTE : 1) * this.pace(u);
+    if (u.lured && this.time < u.lured.until) { this.go(u, u.lured); return; }
     const look = (this.tick + u.id) % 6 === 0;
 
     if (!u.def.building && this.tend(u)) {
@@ -1094,7 +1428,7 @@ export class Sim {
     for (const e of this.units.values()) {
       if (e.team === u.team) continue;
       const d = dist(u, e) - e.def.radius;
-      if (d > sight) continue;
+      if (d > sight + (u.floor > e.floor + 1 ? HIGH.reach : 0)) continue;
       const open = this.clear(u, e);
       if (u.def.building && !open) continue;
       const s = d + (e.type === 'hq' ? 8 : e.def.building && !e.def.range ? 6 : 0) + (open ? 0 : 12) - (e === current ? 3 : 0) + this.taste(first, e);
@@ -1112,15 +1446,24 @@ export class Sim {
     return 0;
   }
 
-  inRange(u, t) { return dist(u, t) - t.def.radius - (u.def.melee ? u.def.radius : 0) <= u.def.range; }
+  inRange(u, t) {
+    if (u.def.melee && Math.abs(u.floor - t.floor) > 1.5) return false;
+    return dist(u, t) - t.def.radius - (u.def.melee ? u.def.radius : 0) <= u.def.range + (u.floor > t.floor + 1 ? HIGH.reach : 0);
+  }
 
   /** Is there open ground between two units? */
   clear(a, b) {
     const d = dist(a, b);
     if (d < 0.01) return true;
-    const from = { x: a.x, y: 1.2, z: a.z };
-    const dir = { x: (b.x - a.x) / d, y: 0, z: (b.z - a.z) / d };
-    return this.obstacles.every((o) => rayBox(from, dir, o, d) === null);
+    for (const w of this.units.values()) { // an enemy barricade is cover
+      if (w.type !== 'wall' || w.team === a.team || w === b || w === a || w.built < 0.5) continue;
+      const k = Math.max(0, Math.min(1, ((w.x - a.x) * (b.x - a.x) + (w.z - a.z) * (b.z - a.z)) / (d * d)));
+      if (Math.hypot(a.x + (b.x - a.x) * k - w.x, a.z + (b.z - a.z) * k - w.z) < w.def.radius) return false;
+    }
+    const from = { x: a.x, y: a.floor + 1.8, z: a.z }, rise = b.floor + 1.2 - from.y;
+    const l = Math.hypot(d, rise);
+    const dir = { x: (b.x - a.x) / l, y: rise / l, z: (b.z - a.z) / l };
+    return [this.obstacles, this.cliffs].every((list) => list.every((o) => rayBox(from, dir, o, l - 0.1) === null));
   }
 
   engage(u, t) {
@@ -1139,12 +1482,12 @@ export class Sim {
     const far = Math.min(1, dist(u, t) / u.def.range);
     const moving = Math.hypot(u.vx, u.vz) > 1 ? 0.6 : 1;
     // Someone dodging by hand is harder to hit than someone marching.
-    const dodge = t.leap ? 0.25 : this.pilots.has(t.id) && Math.hypot(t.vx, t.vz) > 3 ? 0.6 : 1;
-    const hit = u.def.melee || this.random() < u.def.accuracy * moving * dodge * (1 - 0.35 * far) + (t.def.building ? 0.3 : 0);
+    const dodge = t.leap || this.tricking(t) ? 0.25 : this.pilots.has(t.id) && Math.hypot(t.vx, t.vz) > 3 ? 0.6 : 1;
+    const hit = u.def.melee || this.random() < u.def.accuracy * moving * dodge * (t.floor > u.floor + 1 ? HIGH.uphill : 1) * Math.max(0.5, 1 - 0.35 * far) + (t.def.building ? 0.3 : 0);
     const miss = hit ? 0.2 : 1.6;
     const to = {
       x: t.x + (this.random() - 0.5) * miss,
-      y: t.y + t.def.height * (0.4 + this.random() * 0.3),
+      y: t.floor + t.y + t.def.height * (0.4 + this.random() * 0.3),
       z: t.z + (this.random() - 0.5) * miss,
     };
     this.emit('shot', { id: u.id, unit: u.type, team: u.team, to, hit });
@@ -1154,6 +1497,8 @@ export class Sim {
 
   explode(at, radius, damage, by, direct) {
     this.emit('blast', { at, radius });
+    for (const b of this.barrels) if (!b.gone && dist(b, at) < radius + 0.8) this.strike(b, damage, by);
+    this.wreck(at, radius, damage, by.team);
     for (const e of [...this.units.values()]) {
       if (e.team === by.team) continue;
       if (e === direct) { this.damage(e, damage, by); continue; }
@@ -1162,9 +1507,42 @@ export class Sim {
     }
   }
 
+  /** Damage a barrel. Enough of it lights the fuse; a Larper close by keeps the alarm silent. */
+  strike(b, amount, by) {
+    if (b.gone || b.fuse || by?.fake) return;
+    b.hp -= amount;
+    if (b.hp <= 0) this.light(b, by);
+  }
+
+  light(b, by) {
+    b.fuse = this.time + BARREL.fuse;
+    b.quiet = [...this.units.values()].some((u) => u.type === 'larper' && !u.fake && (u === by || dist(u, b) < BARREL.hush));
+    if (!b.quiet) this.emit('alarm', { id: b.id, at: { x: b.x, z: b.z }, radius: BARREL.radius, time: BARREL.fuse });
+  }
+
+  powder() {
+    for (const b of this.barrels) {
+      if (b.gone) {
+        if (this.time >= b.gone) Object.assign(b, { ...b.home, hp: BARREL.hp, fuse: 0, gone: 0 });
+        continue;
+      }
+      if (!b.fuse) continue;
+      if (!b.quiet && this.tick % 12 === 0) this.emit('beep', { at: { x: b.x, z: b.z } });
+      if (this.time < b.fuse) continue;
+      b.gone = this.time + BARREL.back;
+      this.emit('blast', { at: { x: b.x, y: 0.6, z: b.z }, radius: BARREL.radius });
+      // It doesn't care whose side you are on.
+      for (const u of [...this.units.values()]) if (dist(u, b) - u.def.radius < BARREL.radius) this.damage(u, BARREL.damage * (u.def.building ? 0.6 : 1), null);
+      for (const o of this.barrels) if (!o.gone && dist(o, b) < BARREL.radius) this.strike(o, BARREL.hp, null);
+      this.wreck(b, BARREL.radius, BARREL.damage, null);
+    }
+  }
+
   damage(u, amount, by) {
     if (!this.units.has(u.id)) return;
+    if (by?.fake) return; // phantoms hurt no one
     if (by && this.time < by.boostUntil) amount *= 1.5;
+    if (by && by.team !== u.team) amount *= 1 + 0.1 * this.holds(by.team, 'power');
     if (this.time < u.boostUntil) amount *= 0.5;
     if (u.guarding && by) { // only what comes from in front
       const off = Math.atan2(by.x - u.x, by.z - u.z) - u.yaw;
@@ -1188,6 +1566,8 @@ export class Sim {
     this.emit('hurt', { id: u.id, team: u.team, amount, by: by?.id });
     if (u.hp > 0) return;
     this.remove(u);
+    if (u.fake) return;
+    this.spill(u);
     if (u.def.hero) this.fallen.push({ type: u.type, team: u.team, id: u.id, at: this.time + (this.level.heroReturn ?? heroReturn(this.time)), x: u.x, z: u.z });
     this.teams[u.team].lost++;
     this.teams[other(u.team)].killed++;
@@ -1213,11 +1593,13 @@ export class Sim {
     u.vx = u.vz = 0;
     u.x = l.from.x + (l.to.x - l.from.x) * l.t;
     u.z = l.from.z + (l.to.z - l.from.z) * l.t;
+    const from = this.ground(l.from.x, l.from.z), to = this.ground(l.to.x, l.to.z);
+    u.floor = from + (to - from) * l.t;
     u.y = l.from.y * (1 - l.t) + l.arc * 4 * l.t * (1 - l.t);
     if (l.t < 1) return;
     u.leap = null;
     u.y = u.vy = 0;
-    u.agent.teleport({ x: l.to.x, y: 0, z: l.to.z });
+    this.teleport(u, l.to);
     u.dest = null;
     if (!this.pilots.has(u.id) && u.order.type !== 'retreat') u.guard = u.order.type === 'idle' ? { x: u.x, z: u.z } : u.guard;
     if (l.ability.damage) this.explode({ x: u.x, y: 0.6, z: u.z }, l.ability.radius, l.ability.damage / 0.6, u);
@@ -1250,6 +1632,8 @@ export class Sim {
 
   follow(u) {
     if (u.leap) return this.fly(u);
+    if (u.hang > this.time) { u.vx = u.vz = 0; return; }
+    u.hang = 0;
     if (u.vy || u.y) {
       u.vy -= 22 * STEP;
       u.y = Math.max(0, u.y + u.vy * STEP);
@@ -1257,6 +1641,7 @@ export class Sim {
     }
     const p = u.agent.position(), v = u.agent.velocity();
     u.x = p.x; u.z = p.z; u.vx = v.x; u.vz = v.z;
+    u.floor = this.ground(p.x, p.z);
     if (u.dest && Math.hypot(v.x, v.z) < 1) {
       if (++u.jam % 12 === 0) this.squeezePast(u);
     } else u.jam = 0;
@@ -1291,6 +1676,7 @@ class Commander {
     if (sim.time > 150 && n('reactor') < 1) return 'reactor';
     if (sim.time > 160 && n('reactor') && n('projector') < 1) return 'projector';
     if (sim.time > 200 && n('workshop') < 2) return 'workshop';
+    if (sim.time > 200 && n('wall') < 3) return 'wall';
     if (sim.time > 260 && n('turret') < 3) return 'turret';
     if (sim.time > 300 && n('projector') < 2) return 'projector';
     if (sim.time > 420 && n('reactor') < 2) return 'reactor';
@@ -1301,7 +1687,7 @@ class Commander {
   /** Somewhere clear near home, on the side facing the middle. */
   spot(type) {
     const { sim, team } = this, { hq } = sim.teams[team];
-    const from = type === 'turret' ? { x: hq.x * 0.72, z: hq.z * 0.72 } : hq;
+    const from = type === 'turret' || type === 'wall' ? { x: hq.x * 0.72, z: hq.z * 0.72 } : hq;
     for (let i = 0; i < 40; i++) {
       const a = sim.random() * Math.PI * 2, r = (type === 'turret' ? 2 : type === 'projector' ? 7 : 8) + i * 0.3 + sim.random() * 4;
       const x = Math.round(from.x + Math.cos(a) * r), z = Math.round(from.z + Math.sin(a) * r);

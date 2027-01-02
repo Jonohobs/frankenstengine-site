@@ -1,6 +1,6 @@
 // Draws the battle. Reads the sim, never changes it.
 import * as T from './vendor/three.js';
-import { UNITS, HALF, AID, CAPTURE_RADIUS, CAPTURE_TIME } from './data.js';
+import { UNITS, HALF, AID, CAPTURE_RADIUS, CAPTURE_TIME, ITEMS, BELT, HIGH, rampOf, heightAt } from './data.js';
 
 export const ALLY = 0x22c55e;
 export const FOE = 0xef4444;
@@ -17,6 +17,7 @@ export const LOOK = {
   stalker: { model: 'robot_walker', height: 1.6, run: 'Run', idle: 'Idle', shoot: 'Attack', stride: 6, muzzle: [0, 0.9, 0.9] },
   warden: { model: 'robot_large', height: 2.6, run: 'Walk', idle: 'Idle', shoot: 'Shoot', stride: 2.6, muzzle: [0, 1.6, 1.2] },
   scavenger: { model: 'worker', height: 1.8, run: 'Man_Run', idle: 'Man_Idle', shoot: 'Man_Punch', death: 'Man_Death', stride: 4.6, back: [1.15, -0.32] },
+  courier: { model: 'worker', height: 1.6, run: 'Man_Run', idle: 'Man_Idle', shoot: 'Man_Idle', death: 'Man_Death', stride: 6, tint: 0x67e8f9 },
   hauler: { model: 'robot_flyer', height: 1.3, lift: 0.5, run: 'Run', idle: 'Idle', shoot: 'Attack', death: 'Dead', stride: 5, back: [0.55, 0] },
   workshop: { model: 'building_c', fit: [4.2, 3, 4.4] },
   depot: { model: 'generator', height: 2 },
@@ -24,6 +25,8 @@ export const LOOK = {
   uplink: { model: 'satellite_dish', height: 3.4 },
   reactor: { model: 'generator_large', height: 1.9 },
   projector: { model: 'generator', height: 1.5 },
+  larper: { model: 'hooded_adventurer', height: 2.05, run: 'Run_Shoot', idle: 'Idle_Gun_Pointing', shoot: 'Idle_Gun_Shoot', stride: 6, muzzle: [0.2, 1.45, 1], gun: 'blaster_n', tint: 0xffa35c },
+  wall: { model: 'barrels', fit: [2.8, 1.5, 2.2] },
   turret: { model: 'turret_double', height: 2.1, muzzle: [0, 1.6, 1.3] },
   hq: { model: 'hangar', height: 4 },
 };
@@ -146,6 +149,107 @@ export class View {
     }
   }
 
+  /** High ground: a slab of rock with a flat top, and a ramp up one side. */
+  raise(plateaus) {
+    if (this.high) this.scene.remove(this.high);
+    this.high = new T.Group();
+    this.scene.add(this.high);
+    const side = toon(0x5b4590), top = toon(0x7d64b8), lip = toon(0xf97316), h = HIGH.height;
+    const solid = (geometry, material) => { const m = new T.Mesh(geometry, material); m.castShadow = m.receiveShadow = true; this.high.add(m); return m; };
+    for (const p of plateaus) {
+      solid(new T.BoxGeometry(p.w, h, p.d), [side, side, top, side, side, side]).position.set(p.x, h / 2, p.z);
+      const r = rampOf(p), g = new T.BoxGeometry(r.w, 1, r.d).toNonIndexed(), at = g.attributes.position;
+      for (let i = 0; i < at.count; i++) { // stand the bottom on the ground and slope the top
+        const y = at.getY(i) > 0 ? Math.max(0.02, heightAt([p], r.x + at.getX(i) * 0.999, r.z + at.getZ(i) * 0.999)) : 0;
+        at.setY(i, y);
+      }
+      g.computeVertexNormals();
+      solid(g, top).position.set(r.x, 0, r.z);
+      for (const [x, z, w, d] of [[0, -p.d / 2, p.w, 0.25], [0, p.d / 2, p.w, 0.25], [-p.w / 2, 0, 0.25, p.d], [p.w / 2, 0, 0.25, p.d]]) {
+        solid(new T.BoxGeometry(w, 0.12, d), lip).position.set(p.x + x, h + 0.06, p.z + z);
+      }
+    }
+  }
+
+  /** Belts with their arrows, what rides them, and loot lying about. */
+  goods(now) {
+    const { sim } = this;
+    this.beltViews ??= new Map();
+    this.lootViews ??= new Map();
+    this.cargoViews ??= [];
+    for (const b of sim.belts) {
+      let v = this.beltViews.get(b.id);
+      if (v && v.team !== b.team) { this.scene.remove(v.g); v = null; }
+      if (!v) {
+        const g = new T.Group(), color = teamColor(b.team), n = Math.max(2, Math.round(b.len / 1.6));
+        g.position.set(b.x1, 0, b.z1);
+        g.rotation.y = Math.atan2(b.x2 - b.x1, b.z2 - b.z1);
+        const bed = new T.Mesh(CUBE, toon(0x2b2740));
+        bed.scale.set(BELT.width * 2, 0.16, b.len); bed.position.set(0, 0.08, b.len / 2); bed.receiveShadow = true;
+        g.add(bed);
+        for (const x of [-BELT.width, BELT.width]) {
+          const rail = new T.Mesh(CUBE, glow(color));
+          rail.scale.set(0.12, 0.28, b.len); rail.position.set(x, 0.14, b.len / 2);
+          g.add(rail);
+        }
+        const arrows = Array.from({ length: n }, () => {
+          const a = new T.Mesh(ARROW, glow(0xe9ddff, 0.8, { side: T.DoubleSide }));
+          a.rotation.x = Math.PI / 2; a.position.y = 0.18;
+          g.add(a);
+          return a;
+        });
+        this.scene.add(g);
+        v = { g, arrows, team: b.team };
+        this.beltViews.set(b.id, v);
+      }
+      v.arrows.forEach((a, i) => { a.position.z = ((sim.time * BELT.speed + (i * b.len) / v.arrows.length) % b.len); });
+    }
+    for (const [id, v] of this.beltViews) if (!sim.belts.some((b) => b.id === id)) { this.scene.remove(v.g); this.beltViews.delete(id); }
+
+    sim.cargo.forEach((c, i) => {
+      const m = this.cargoViews[i] ??= this.scene.add(new T.Mesh(CUBE, toon(0xd08a35))).children.at(-1);
+      const b = c.belt, k = c.s / b.len;
+      m.visible = true;
+      m.scale.setScalar(0.6);
+      m.position.set(b.x1 + (b.x2 - b.x1) * k, 0.55, b.z1 + (b.z2 - b.z1) * k);
+    });
+    for (let i = sim.cargo.length; i < this.cargoViews.length; i++) this.cargoViews[i].visible = false;
+
+    for (const l of sim.loot) {
+      let v = this.lootViews.get(l.id);
+      if (!v) {
+        const color = ITEMS[l.type].color, g = new T.Group();
+        const gem = new T.Mesh(GEM, glow(color)), beam = new T.Mesh(PIPE, glow(color, 0.3));
+        beam.scale.set(0.16, 4, 0.16); beam.position.y = 2;
+        g.add(gem, beam);
+        this.scene.add(g);
+        v = { g, gem };
+        this.lootViews.set(l.id, v);
+      }
+      v.g.position.set(l.x, heightAt(sim.plateaus, l.x, l.z), l.z);
+      v.gem.position.y = 0.9 + Math.sin(now * 3 + l.id) * 0.15;
+      v.gem.rotation.y = now * 2;
+    }
+    for (const [id, v] of this.lootViews) if (!sim.loot.some((l) => l.id === id)) { this.scene.remove(v.g); this.lootViews.delete(id); }
+  }
+
+  /** The belt being laid: from its start to the pointer. */
+  planBelt(ghost) {
+    const on = ghost?.type === 'belt';
+    if (!this.beltGhost) {
+      this.beltGhost = new T.Mesh(CUBE, glow(ALLY, 0.45));
+      this.scene.add(this.beltGhost);
+    }
+    const m = this.beltGhost;
+    m.visible = on;
+    if (!on) return;
+    const a = ghost.from ?? ghost, len = Math.max(BELT.width * 2, Math.hypot(ghost.x - a.x, ghost.z - a.z));
+    m.material.color.setHex(ghost.ok ? ALLY : FOE);
+    m.position.set((a.x + ghost.x) / 2, 0.2, (a.z + ghost.z) / 2);
+    m.rotation.y = Math.atan2(ghost.x - a.x, ghost.z - a.z);
+    m.scale.set(BELT.width * 2, 0.1, len);
+  }
+
   /** Cover. Each piece fills the same box the sim uses for blocking shots. */
   lay(obstacles) {
     if (this.laid === obstacles) return;
@@ -214,8 +318,9 @@ export class View {
 
   /** The building in hand, drawn where it would go. */
   plan(ghost) {
+    this.planBelt(ghost);
     for (const [type, g] of Object.entries(this.ghosts)) g.visible = ghost?.type === type;
-    if (!ghost) return;
+    if (!ghost || ghost.type === 'belt') return;
     const g = this.ghosts[ghost.type] ??= this.makeGhost(ghost.type);
     g.visible = true;
     g.position.set(ghost.x, 0, ghost.z);
@@ -248,6 +353,9 @@ export class View {
     this.points?.forEach((p) => this.scene.remove(p.g));
     this.sim = sim;
     this.lay(sim.obstacles);
+    this.raise(sim.plateaus);
+    for (const v of [...(this.beltViews?.values() ?? []), ...(this.lootViews?.values() ?? [])]) this.scene.remove(v.g);
+    this.beltViews?.clear(); this.lootViews?.clear();
     this.rust ??= [];
     if (!this.aid) { // the aid post: a cross in a circle
       this.aid = new T.Group();
@@ -287,7 +395,7 @@ export class View {
   addUnit(u) {
     const secret = this.secret(u), look = LOOK[secret ? 'depot' : u.type];
     const root = new T.Group();
-    const model = this.make(look.model, { ...look, tint: u.def.building && u.type !== 'turret' && u.team === 'B' ? 0x7f9cff : u.def.building && look.fit ? 0xffc890 : null });
+    const model = this.make(look.model, { ...look, tint: u.def.building && u.type !== 'turret' && u.team === 'B' ? 0x7f9cff : look.tint ?? (u.def.building && look.fit ? 0xffc890 : null) });
     root.add(model);
     const color = teamColor(u.team);
     const r = u.def.radius * 1.25;
@@ -313,7 +421,7 @@ export class View {
     }
     const v = { u, root, model, ring, bar, fill, look, action: null, x: u.x, z: u.z, yaw: u.def.building && u.type !== 'turret' ? 0 : u.yaw };
     if (look.back) v.sack = root.children.at(-1);
-    if (u.def.building) { v.secret = secret; for (const o of this.trim(secret ? { ...u, type: 'depot' } : u, color)) root.add(o); if (u.built < 1) { v.frame = this.scaffold(u); root.add(v.frame); } }
+    if (u.def.building) { v.secret = secret; v.team = u.team; for (const o of this.trim(secret ? { ...u, type: 'depot' } : u, color)) root.add(o); if (u.built < 1) { v.frame = this.scaffold(u); root.add(v.frame); } }
     if (look.gun) {
       v.gun = this.make(look.gun, { height: 0.3 });
       v.hand = model.getObjectByName('WristR') ?? model.getObjectByName('Wrist.R');
@@ -403,6 +511,11 @@ export class View {
     const put = (name, height, x, z, y = 0, turn = 0) => { const o = this.make(name, { height }); o.position.set(x, y, z); o.rotation.y = turn; return o; };
     const lamp = (x, y, z) => { const m = new T.Mesh(BALL, glow(color)); m.scale.setScalar(0.2); m.position.set(x, y, z); return m; };
     if (u.type === 'workshop') return [put('barrels', 0.7, -1.2, 1.1, 2.6), lamp(1.4, 3.1, 1.4)];
+    if (u.type === 'wall') { // a plate in the owner's colour: rocks can't be broken, these can
+      const plate = new T.Mesh(CUBE, toon(color));
+      plate.scale.set(2.8, 0.45, 0.3); plate.position.y = 1.75; plate.castShadow = true;
+      return [plate];
+    }
     if (u.type === 'uplink') return [lamp(0, 3.5, 0), put('generator', 0.8, 1, 0.9)];
     if (u.type === 'reactor') {
       const core = new T.Mesh(BALL, glow(0x7df9ff)); core.scale.setScalar(0.65); core.position.set(0, 2.1, 0);
@@ -490,7 +603,7 @@ export class View {
 
   blast(at, radius) {
     const m = new T.Mesh(BALL, glow(0xffa94d, 0.8));
-    m.position.set(at.x, Math.max(0.4, at.y), at.z);
+    m.position.set(at.x, Math.max(heightAt(this.sim.plateaus, at.x, at.z) + 0.4, at.y), at.z);
     this.add(m, 0.28, (f, k) => { m.scale.setScalar(radius * (0.3 + 0.6 * k)); m.material.opacity = 0.8 * (1 - k); });
     this.sparks(m.position, 0xffc078, 8, 8);
   }
@@ -498,18 +611,39 @@ export class View {
   ping(x, z, hostile) {
     const m = new T.Mesh(PING, glow(hostile ? FOE : ALLY, 0.9));
     m.rotation.x = -Math.PI / 2;
-    m.position.set(x, 0.08, z);
+    m.position.set(x, heightAt(this.sim.plateaus, x, z) + 0.08, z);
     this.add(m, 0.45, (f, k) => { m.scale.setScalar(1.8 - 1.3 * k); m.material.opacity = 0.9 * (1 - k); });
   }
 
   /** A flat disc on the ground that swells, holds and fades. */
   disc(x, z, radius, color, time, opacity = 0.35) {
+    const floor = heightAt(this.sim.plateaus, x, z);
     const m = new T.Mesh(DISC, glow(color, opacity, { side: T.DoubleSide }));
     m.rotation.x = -Math.PI / 2;
-    m.position.set(x, 0.07, z);
+    m.position.set(x, floor + 0.07, z);
     this.add(m, time, (f, k) => {
       m.scale.setScalar(radius * Math.min(1, (f.t / 0.18)));
       m.material.opacity = opacity * Math.min(1, (1 - k) * 5);
+    });
+  }
+
+  /** Explosive barrels: red, and flashing once their fuse is lit, unless someone has hushed them. */
+  kegs(now) {
+    this.barrelViews ??= this.sim.barrels.map(() => {
+      const g = new T.Group();
+      const drum = new T.Mesh(PIPE, toon(0xb91c1c));
+      drum.scale.set(0.75, 1.4, 0.75); drum.position.y = 0.7; drum.castShadow = true;
+      const band = new T.Mesh(PIPE, toon(0xfacc15));
+      band.scale.set(0.79, 0.2, 0.79); band.position.y = 0.85;
+      g.add(drum, band);
+      this.scene.add(g);
+      return { g, band };
+    });
+    this.sim.barrels.forEach((b, i) => {
+      const { g, band } = this.barrelViews[i];
+      g.visible = !b.gone;
+      g.position.set(b.x, 0, b.z);
+      band.visible = !b.fuse || b.quiet || Math.sin(now * 18) > 0;
     });
   }
 
@@ -518,7 +652,7 @@ export class View {
     const color = e.team === 'A' ? 0xfbbf24 : 0xff3b3b;
     const m = new T.Mesh(RING, glow(color, 0.8, { side: T.DoubleSide }));
     m.rotation.x = -Math.PI / 2;
-    m.position.set(e.at.x, 0.12, e.at.z);
+    m.position.set(e.at.x, heightAt(this.sim.plateaus, e.at.x, e.at.z) + 0.12, e.at.z);
     this.add(m, e.time, (f, k) => { m.scale.setScalar(e.radius * (1.25 - 0.25 * k)); });
   }
 
@@ -531,6 +665,12 @@ export class View {
       if (!u.def.abilities?.alt && !u.def.abilities?.ult) continue;
       const v = this.units.get(u.id);
       if (!v) continue;
+      if (u.hang > sim.time && !v.rope) { // the thread they hang from
+        v.rope = new T.Mesh(CUBE, glow(0xc7d2fe, 0.8));
+        v.rope.scale.set(0.05, 14, 0.05); v.rope.position.y = u.def.height + 7;
+        v.root.add(v.rope);
+      }
+      if (v.rope) v.rope.visible = u.hang > sim.time;
       const near = u.team === 'A' || (you ? Math.hypot(u.x - you.x, u.z - you.z) < 25 : mine.some((m) => Math.hypot(u.x - m.x, u.z - m.z) < 18));
       const ready = u.charge >= 1 && near && u !== you;
       if (ready && !v.spark) {
@@ -545,7 +685,7 @@ export class View {
       }
       if (v.shield) {
         v.shield.visible = !!u.guarding;
-        v.shield.position.set(u.x + Math.sin(u.yaw) * 1.4, 1.3, u.z + Math.cos(u.yaw) * 1.4);
+        v.shield.position.set(u.x + Math.sin(u.yaw) * 1.4, u.floor + 1.3, u.z + Math.cos(u.yaw) * 1.4);
         v.shield.rotation.y = u.yaw;
       }
     }
@@ -556,6 +696,12 @@ export class View {
     const v = this.units.get(e.id);
     if (kind === 'mend') {
       this.disc(at.x, at.z, 1.6, 0x67e8f9, 0.7, 0.5);
+    } else if (kind === 'song') {
+      this.disc(at.x, at.z, radius, 0xffa35c, 1.2, 0.25);
+    } else if (kind === 'lure') {
+      this.disc(at.x, at.z, 2, 0xffa35c, time, 0.5);
+    } else if (kind === 'decoys') {
+      this.disc(at.x, at.z, 4, 0xffa35c, 0.8, 0.4);
     } else if (kind === 'rally') {
       this.disc(at.x, at.z, radius, 0xfbbf24, 1.2, 0.22);
     } else if (kind === 'blast') {
@@ -650,6 +796,7 @@ export class View {
     }
     else if (e.type === 'ability') this.ability(e);
     else if (e.type === 'warn') this.warn(e);
+    else if (e.type === 'alarm') this.warn({ ...e, team: 'B' });
     else if (e.type === 'swing') this.swing(e);
     else if (e.type === 'silence') this.disc(e.x, e.z, e.radius, 0xffe066, 0.9, 0.4);
   }
@@ -678,10 +825,10 @@ export class View {
     const sim = this.sim;
     for (const u of sim.units.values()) {
       let v = this.units.get(u.id) ?? this.addUnit(u);
-      if (v.secret !== undefined && v.secret !== this.secret(u)) { this.scene.remove(v.root); v = this.addUnit(u); }
+      if (v.secret !== undefined && (v.secret !== this.secret(u) || v.team !== u.team)) { this.scene.remove(v.root); v = this.addUnit(u); }
       v.x = u.px === undefined ? u.x : u.px + (u.x - u.px) * alpha;
       v.z = u.pz === undefined ? u.z : u.pz + (u.z - u.pz) * alpha;
-      v.y = u.py === undefined ? u.y : u.py + (u.y - u.py) * alpha;
+      v.y = (u.py === undefined ? u.y : u.py + (u.y - u.py) * alpha) + u.floor;
       v.root.position.set(v.x, v.y, v.z);
       if (u.def.building && u.type !== 'turret') {
         if (v.dish) v.dish.rotation.y += dt * 0.6;
@@ -740,8 +887,10 @@ export class View {
         v.fill.scale.x = Math.max(0.001, Math.min(1, hp));
         v.bar.quaternion.copy(this.camera.quaternion);
       }
+      v.model.position.z = 0;
       if (v.hurt > 0) { v.hurt -= dt; v.model.position.x = Math.sin(now * 90) * 0.04; } else v.model.position.x = 0;
       v.model.position.y = v.look.lift ?? 0;
+      if (!u.def.building) this.tumble(v, u);
     }
     this.fading = this.fading.filter((v) => {
       v.t += dt;
@@ -760,6 +909,8 @@ export class View {
     });
     const post = sim.teams.A;
     this.shields(now);
+    this.kegs(now);
+    this.goods(now);
     this.telltales();
     this.aid.visible = !!post.aid && sim.kinds('A').some((type) => post.habits[type]?.hurt);
     if (post.aid) this.aid.position.set(post.aid.x, 0, post.aid.z);
@@ -775,6 +926,21 @@ export class View {
       fill.scale.setScalar(Math.max(0.001, p.owner === p.claim ? 0 : p.progress / CAPTURE_TIME));
       dish.rotation.y += dt * (p.owner ? 1 : 0.2);
     }
+  }
+
+  /** A backflip or a forward roll: a full turn about the middle of the body. */
+  tumble(v, u) {
+    const kind = this.sim.tricking(u);
+    v.model.rotation.order = 'YXZ';
+    v.model.rotation.x = 0;
+    if (v.gun) v.gun.visible = !kind;
+    if (!kind) return;
+    const a = ((this.sim.time - u.trick.at) / u.trick.time) * Math.PI * 2 * (kind === 'flip' ? -1 : 1);
+    const mid = u.def.height * (kind === 'flip' ? 0.5 : 0.35);
+    v.model.rotation.x = a;
+    v.model.position.x -= Math.sin(a) * Math.sin(v.yaw) * mid;
+    v.model.position.z = -Math.sin(a) * Math.cos(v.yaw) * mid;
+    v.model.position.y += mid * (1 - Math.cos(a)) * (kind === 'flip' ? 1 : 0.5);
   }
 
   /** Keep the crisp part of the shadows where the player is looking. */
@@ -810,8 +976,13 @@ export class View {
     const p = new T.Vector3((sx / innerWidth) * 2 - 1, 1 - (sy / innerHeight) * 2, 0.5).unproject(this.camera);
     const o = this.camera.position, dir = p.sub(o);
     if (dir.y > -1e-4) return null;
-    const t = -o.y / dir.y;
-    return { x: o.x + dir.x * t, z: o.z + dir.z * t };
+    const at = (y) => { const t = (y - o.y) / dir.y; return { x: o.x + dir.x * t, z: o.z + dir.z * t }; };
+    // Walk down from the height of the high ground until the ray meets the ground under it.
+    for (let y = HIGH.height; y > 0; y -= 0.25) {
+      const p = at(y);
+      if (heightAt(this.sim.plateaus, p.x, p.z) >= y - 0.05) return p;
+    }
+    return at(0);
   }
 
   /** Roughly how many pixels a length covers, seen from above. */
@@ -822,8 +993,8 @@ export class View {
     let best = null, near = Infinity;
     for (const v of this.units.values()) {
       if (!filter(v.u)) continue;
-      const mid = this.toScreen(v.x, v.u.def.height * 0.5, v.z);
-      const top = this.toScreen(v.x, v.u.def.height + v.u.def.radius * 0.5, v.z);
+      const mid = this.toScreen(v.x, v.u.floor + v.u.def.height * 0.5, v.z);
+      const top = this.toScreen(v.x, v.u.floor + v.u.def.height + v.u.def.radius * 0.5, v.z);
       if (!mid || !top) continue;
       const reach = Math.max(16, Math.hypot(top.x - mid.x, top.y - mid.y) * 1.25, v.u.def.building ? this.pixels(v.u.def.radius) : 0);
       const d = Math.hypot(mid.x - sx, mid.y - sy);
@@ -845,6 +1016,8 @@ const TUBE = new T.CylinderGeometry(1, 1, 1, 40, 1, true);
 const CAGE = new T.IcosahedronGeometry(1, 1);
 const SLASH = new T.RingGeometry(0.35, 1, 24, 1, 0, 1.7);
 const PING = new T.RingGeometry(0.8, 1, 32);
+const ARROW = new T.CircleGeometry(0.6, 3, Math.PI / 2);
+const GEM = new T.OctahedronGeometry(0.4);
 
 function groundTexture(renderer) {
   const n = 2048, c = document.createElement('canvas');

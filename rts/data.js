@@ -1,6 +1,6 @@
 // Every number that shapes the battle lives here.
 
-export const HEROES = { A: ['luddite', 'spinner', 'architect'], B: ['editor'] };
+export const HEROES = { A: ['luddite', 'spinner', 'architect', 'larper'], B: ['editor'] };
 // When the computer commands your side, it earns less: the hero is meant to make the difference.
 export const ALLY_PAY = 0.6;
 // Seconds out of the fight after falling. It grows as the battle goes on, so late losses decide things.
@@ -20,6 +20,9 @@ export const HABITS = {
 // Ultimates charge by fighting (and slowly by themselves), and wind up before they land.
 export const ULT = { trickle: 90, damage: 900, heal: 700, windup: 1, fizzle: 0.5 };
 
+export const FLIP = { time: 0.8, jump: 9.5, back: 1.3 }; // the Larper's backflip: how long, how high, how fast backwards
+export const HANG = 4; // seconds the Spinner can hang from a cut thread
+
 export const HABIT = { idle: 'guard', first: 'near', hurt: 0, powers: true };
 export const WAVE = 25; // seconds between the waves that march out, as in a MOBA
 export const LULL = 8; // seconds a unit waits where you sent it before going back to its habits
@@ -34,8 +37,8 @@ export const MAX_SUPPLY = 36;
 // A: the Luddites (you). B: the Censorate (the machines).
 // income: what trickles in with no workers at all, so nobody is ever completely stuck.
 export const TEAMS = {
-  A: { name: 'Luddites', startScrap: 150, income: 0.6, worker: 'scavenger', workers: 4, guards: 4, trains: ['scavenger', 'saboteur', 'breaker'], builds: ['workshop', 'depot', 'turret', 'foundry', 'uplink', 'reactor', 'projector'] },
-  B: { name: 'Censorate', startScrap: 250, income: 2, worker: 'hauler', workers: 5, guards: 6, trains: ['hauler', 'sentry', 'stalker', 'warden'], builds: ['workshop', 'depot', 'turret', 'foundry', 'uplink', 'reactor', 'projector'] },
+  A: { name: 'Luddites', startScrap: 150, income: 0.6, worker: 'scavenger', workers: 4, guards: 4, trains: ['scavenger', 'saboteur', 'breaker'], builds: ['workshop', 'depot', 'turret', 'foundry', 'uplink', 'reactor', 'projector', 'wall'] },
+  B: { name: 'Censorate', startScrap: 250, income: 2, worker: 'hauler', workers: 5, guards: 6, trains: ['hauler', 'sentry', 'stalker', 'warden'], builds: ['workshop', 'depot', 'turret', 'foundry', 'uplink', 'reactor', 'projector', 'wall'] },
 };
 export const POINT_INCOME = 0.8;
 export const CAPTURE_TIME = 5;
@@ -83,9 +86,9 @@ export const UNITS = {
     blurb: 'Swings across the map on nanotube threads and pins enemies in webs.',
     hands: { damage: 14, cooldown: 0.09, mag: 40, reload: 1.2, spread: 0.02, fov: 80, scopeFov: 45 },
     abilities: {
-      move: { name: 'Thread', kind: 'thread', cooldown: 4.5, reach: 32, speed: 30, arc: 3.2, tip: 'Pull yourself to where you aim, over anything' },
+      move: { name: 'Thread', kind: 'thread', cooldown: 4.5, reach: 32, speed: 30, arc: 3.2, tip: 'Pull yourself to where you aim. Press again to stop and hang' },
       power: { name: 'Web', kind: 'web', cooldown: 10, reach: 28, radius: 5.5, time: 3.5, damage: 20, tip: 'Pin everyone where you aim' },
-      alt: { name: 'Yank', kind: 'yank', cooldown: 8, reach: 26, tip: 'Drag one enemy to you' },
+      alt: { name: 'Yank', kind: 'yank', cooldown: 8, reach: 26, tip: 'Drag one enemy to you, or fling a barrel at theirs' },
       ult: { name: 'Cocoon', kind: 'web', reach: 34, radius: 9, time: 5, damage: 70, tip: 'A huge web where you aim' },
     },
   },
@@ -99,6 +102,18 @@ export const UNITS = {
       power: { name: 'Sanctuary', kind: 'heal', cooldown: 15, radius: 7, time: 7, heal: 17, tip: 'Raise a circle that heals your side and mends buildings' },
       alt: { name: 'Mend', kind: 'mend', cooldown: 4, reach: 30, heal: 70, tip: 'Heal the comrade you aim at' },
       ult: { name: 'Overclock', kind: 'rally', radius: 14, time: 8, tip: 'For 8 seconds your side nearby hits harder and shrugs off half the damage' },
+    },
+  },
+  larper: {
+    name: 'The Larper', role: 'Acrobat', team: 'A', hero: true, hp: 250, speed: 6, radius: 0.55, height: 2, eye: 1.75,
+    range: 17, damage: 12, cooldown: 0.5, accuracy: 0.75,
+    blurb: 'A circus performer with an AI voice. Flips and rolls out of trouble, and fills the field with people who are not there.',
+    hands: { damage: 22, cooldown: 0.24, mag: 20, reload: 1.4, spread: 0.014, fov: 80, scopeFov: 40, third: true },
+    abilities: {
+      move: { name: 'Stunt roll', kind: 'phase', cooldown: 3, reach: 9, speed: 18, arc: 0, tip: 'Roll the way you are moving. Hard to hit mid-roll' },
+      power: { name: 'War song', kind: 'song', cooldown: 14, radius: 12, time: 6, tip: 'Your side nearby moves much faster' },
+      alt: { name: 'False voice', kind: 'lure', cooldown: 10, reach: 28, radius: 9, time: 3, tip: 'Throw a voice: machines near it walk over to look' },
+      ult: { name: 'Troupe', kind: 'decoys', radius: 12, time: 12, tip: 'Six phantom soldiers march out. They look real and do no harm' },
     },
   },
   editor: {
@@ -125,6 +140,7 @@ export const UNITS = {
     name: 'Warden', role: 'Heavy', team: 'B', hp: 320, speed: 3.2, radius: 1.3, height: 2.6,
     range: 15, damage: 26, cooldown: 1.5, accuracy: 0.8, splash: 2.2, cost: 170, trainTime: 12, supply: 2,
   },
+  courier: { name: 'Courier', role: 'Carries loot', courier: true, hp: 60, speed: 9, radius: 0.45, height: 1.6, range: 0, damage: 0, cooldown: 1, accuracy: 0 },
   // Buildings. buildTime is for one worker; more hands make it quicker.
   hq: {
     name: 'Headquarters', role: 'Trains workers, takes in scrap', building: true, hp: 4500, speed: 0, radius: 4, height: 4,
@@ -137,6 +153,10 @@ export const UNITS = {
   depot: {
     name: 'Depot', role: '+8 army, takes in scrap', building: true, hp: 600, speed: 0, radius: 1.9, height: 2.2, range: 0,
     cost: 80, buildTime: 10, feeds: 8, dropoff: true,
+  },
+  wall: {
+    name: 'Barricade', role: 'Cover. Your shots pass it, theirs stop', building: true, hp: 600, speed: 0, radius: 1.4, height: 2, range: 0,
+    damage: 0, cooldown: 1, accuracy: 0, cost: 30, buildTime: 4,
   },
   turret: {
     name: 'Turret', role: 'Guards the area', building: true, hp: 850, speed: 0, radius: 1, height: 2,
@@ -199,15 +219,69 @@ export const OBSTACLES = mirror([
   { x: -4.5, z: 4.5, w: 2.4, d: 2.4, h: 2.2, kind: 'crates' },
 ]);
 
+// What holding a point gives, on top of the scrap.
+export const PERKS = {
+  charge: 'your ultimates charge twice as fast',
+  power: 'your whole side hits 10% harder',
+  heal: 'your units standing there are patched up',
+};
+// Explosive barrels. Nothing happens until one has taken enough damage; then it sounds an alarm and blows.
+export const BARREL = { hp: 60, fuse: 3, radius: 6, damage: 170, radiusHit: 0.8, height: 1.4, back: 60, hush: 10, throw: 20 };
+export const BARRELS = [[-14, 16], [14, -16], [-19, -15], [19, 15]]; // clear ground, mirrored
+
+export const HASTE = 1.35; // how much quicker the Larper's song makes you
+export const HACK_WALL = 3; // seconds a hero stands by an enemy barricade to turn it
+
 export const POINTS = [
-  { x: 0, z: 0, name: 'Centre' },
-  { x: -25, z: 0, name: 'West ridge' },
-  { x: 25, z: 0, name: 'East ridge' },
-  { x: -4, z: 28, name: 'South yard' },
-  { x: 4, z: -28, name: 'North yard' },
+  { x: 0, z: 0, name: 'Centre', perk: 'charge' },
+  { x: -25, z: 0, name: 'West ridge', perk: 'power' },
+  { x: 25, z: 0, name: 'East ridge', perk: 'power' },
+  { x: -4, z: 28, name: 'South yard', perk: 'heal' },
+  { x: 4, z: -28, name: 'North yard', perk: 'heal' },
 ];
 
 // Scrap heaps. Two by each base, and richer ones further out worth a depot and a guard.
+// Loot. Heroes and heavies always drop something; others now and then. Heroes pick it up by walking over it.
+export const LOOT = { chance: 0.2, reach: 1.9, stays: 60, courier: 20 };
+export const ITEMS = {
+  medkit: { name: 'Repair kit', tip: 'Heal 150', heal: 150, color: 0x4ade80 },
+  cell: { name: 'Charge cell', tip: 'Ultimate ready at once', color: 0xfbbf24 },
+  plating: { name: 'Plating', tip: 'For 10 seconds, hit harder and take half damage', time: 10, color: 0x60a5fa },
+};
+
+// Conveyor belts: ride them, and workers send scrap home on them. A hero standing on an enemy belt turns it round.
+export const BELT = { speed: 6, price: 1.5, min: 5, max: 40, width: 1.1, hp: 150, reach: 9, drop: 8 };
+
+// High ground: a flat top with one ramp up. From above you see and shoot further; from below you often miss.
+export const HIGH = { height: 3, ramp: 8, width: 6, reach: 4, uphill: 0.7 };
+const mirrorRamp = { '+x': '-x', '-x': '+x', '+z': '-z', '-z': '+z' };
+export const PLATEAUS = [
+  { x: -22, z: -40, w: 10, d: 10, ramp: '-z' },
+  { x: -52, z: -10, w: 10, d: 10, ramp: '-z' },
+].flatMap((p) => [p, { ...p, x: -p.x, z: -p.z, ramp: mirrorRamp[p.ramp] }]);
+
+/** The ramp as a rectangle, and which way is down it. */
+export function rampOf(p) {
+  const [sign, axis] = p.ramp, s = sign === '+' ? 1 : -1;
+  const out = (axis === 'x' ? p.w : p.d) / 2 + HIGH.ramp / 2;
+  return axis === 'x'
+    ? { x: p.x + s * out, z: p.z, w: HIGH.ramp, d: HIGH.width, axis, s }
+    : { x: p.x, z: p.z + s * out, w: HIGH.width, d: HIGH.ramp, axis, s };
+}
+
+/** How high the ground is here. */
+export function heightAt(plateaus, x, z) {
+  for (const p of plateaus) {
+    if (Math.abs(x - p.x) <= p.w / 2 && Math.abs(z - p.z) <= p.d / 2) return HIGH.height;
+    const r = rampOf(p);
+    if (Math.abs(x - r.x) <= r.w / 2 && Math.abs(z - r.z) <= r.d / 2) {
+      const along = ((r.axis === 'x' ? x - r.x : z - r.z) * r.s) / HIGH.ramp; // -0.5 at the top, 0.5 at the foot
+      return HIGH.height * (0.5 - along);
+    }
+  }
+  return 0;
+}
+
 export const HEAPS = mirror([
   { x: -56, z: 35, scrap: 1100 },
   { x: -35, z: 56, scrap: 1100 },
@@ -229,4 +303,4 @@ export const BUILDINGS = [
 ];
 
 // The standard battle. A campaign mission passes its own level instead (see missions/).
-export const SKIRMISH = { obstacles: OBSTACLES, points: POINTS, buildings: BUILDINGS, heaps: HEAPS };
+export const SKIRMISH = { obstacles: OBSTACLES, points: POINTS, buildings: BUILDINGS, heaps: HEAPS, barrels: BARRELS, plateaus: PLATEAUS };

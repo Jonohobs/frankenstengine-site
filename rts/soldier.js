@@ -185,8 +185,11 @@ export class Soldier {
     else if (e.code === 'KeyQ') this.ability('ult');
     else if (e.code === 'KeyG') this.rally();
     else if (e.code === 'KeyH') game.hud.toggleKit();
+    else if (e.code === 'KeyO') game.hud.togglePractice();
     else if (e.code === 'KeyC') this.point();
     else if (e.code === 'KeyT') this.swap();
+    else if (e.code === 'KeyZ') sim.useItem(u.id);
+    else if (e.code === 'KeyB') game.sendLoot(u.id);
   }
 
   ability(slot) {
@@ -215,7 +218,7 @@ export class Soldier {
       const x = v.x - u.x, z = v.z - u.z, far = Math.hypot(x, z);
       if (far < 0.5 || far > 110 || x * d.x + z * d.z <= 0) continue;
       const side = Math.abs(Math.atan2(x * d.z - z * d.x, x * d.x + z * d.z));
-      const rise = Math.abs(Math.atan2(v.y + v.def.height * 0.55 - u.y - u.def.eye, far) - this.pitch);
+      const rise = Math.abs(Math.atan2(v.floor + v.y + v.def.height * 0.55 - u.floor - u.y - u.def.eye, far) - this.pitch);
       // Forgiving: about a body either side, and never less than a couple of degrees.
       const off = Math.max(side / Math.max(0.045, Math.atan((v.def.radius * 1.5) / far)), rise / Math.max(0.07, Math.atan((v.def.height * 0.8) / far)));
       if (off < 1 && off < closest && sim.clear(u, v)) { closest = off; best = v; }
@@ -254,7 +257,7 @@ export class Soldier {
     this.game.say(`${ids.length} advancing`);
   }
 
-  eye() { const u = this.unit; return { x: u.x, y: u.y + u.def.eye, z: u.z }; }
+  eye() { const u = this.unit; return { x: u.x, y: u.floor + u.y + u.def.eye, z: u.z }; }
 
   /** Before each sim step: walk and shoot. */
   step() {
@@ -333,7 +336,7 @@ export class Soldier {
     this.gun.rotation.set(this.kick * 0.06 - (this.game.sim.pilots.get(u.id).reload > 0 ? 0.7 : 0), reach ? this.kick * 1.1 : 0, 0);
 
     const pose = {
-      x: v?.x ?? u.x, y: (v?.y ?? u.y) + u.def.eye + Math.abs(Math.cos(this.bob)) * 0.05 * sway, z: v?.z ?? u.z,
+      x: v?.x ?? u.x, y: (v?.y ?? u.y + u.floor) + u.def.eye + Math.abs(Math.cos(this.bob)) * 0.05 * sway, z: v?.z ?? u.z,
       yaw: this.yaw, pitch: this.pitch, fov: fov + (scopeFov - fov) * this.zoom,
     };
     if (this.back > 0.01) {
@@ -342,9 +345,9 @@ export class Soldier {
       const x = -d.x * far - Math.cos(this.yaw) * side, y = -d.y * far + 0.35 * size, z = -d.z * far + Math.sin(this.yaw) * side;
       const l = Math.hypot(x, y, z), dir = { x: x / l, y: y / l, z: z / l };
       let room = l;
-      for (const o of this.game.sim.obstacles) { const t = rayBox(pose, dir, o, room + 0.4); if (t !== null) room = Math.max(0.3, Math.min(room, t - 0.4)); }
+      for (const o of [...this.game.sim.obstacles, ...this.game.sim.cliffs]) { const t = rayBox(pose, dir, o, room + 0.4); if (t !== null) room = Math.max(0.3, Math.min(room, t - 0.4)); }
       room *= this.back;
-      pose.x += dir.x * room; pose.y = Math.max(0.3, pose.y + dir.y * room); pose.z += dir.z * room;
+      pose.x += dir.x * room; pose.y = Math.max(u.floor + 0.3, pose.y + dir.y * room); pose.z += dir.z * room;
     }
     return pose;
   }
