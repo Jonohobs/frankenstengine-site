@@ -1,0 +1,22 @@
+{
+  "name": "rts-fps-tools",
+  "private": true,
+  "type": "module",
+  "description": "Rebuilds rts/vendor and rts/assets from published open-source packages. The game itself needs none of this to run.",
+  "scripts": {
+    "vendor": "node build-vendor.mjs",
+    "assets": "node bake-assets.mjs"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
+    "@netforge/asset-library-files": "0.2.0",
+    "@recast-navigation/core": "0.44.0",
+    "@recast-navigation/generators": "0.44.0",
+    "@recast-navigation/wasm": "0.44.0",
+    "esbuild": "0.28.2",
+    "meshoptimizer": "1.3.0",
+    "three": "0.188.0"
+  }
+}

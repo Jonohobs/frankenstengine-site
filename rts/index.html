@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>RTS-FPS — Frankenstengine</title>
+<meta name="description" content="Command an army from overhead or fight as a hero on the ground. A browser game stitched together from open-source parts.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' data: blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700;900&family=Share+Tech+Mono&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="stage" aria-label="Battlefield"></canvas>
+<div id="marquee" hidden></div>
+<div id="hurt"></div>
+
+<div id="hud" hidden>
+  <header id="top">
+    <div class="stat scrap"><b id="scrap">0</b><span>scrap <i id="income"></i></span></div>
+    <div class="stat"><b id="army">0</b><span>army</span></div>
+    <div class="stat"><b id="workers">0</b><span>workers</span> <button id="idle" title="Find an idle worker (G)" hidden></button></div>
+    <ol id="points" aria-label="Scrap points"></ol>
+    <div class="stat bar"><span>Your base</span><meter id="hqA" min="0" max="1" value="1"></meter></div>
+    <div class="stat bar foe"><span>Their base</span><meter id="hqB" min="0" max="1" value="1"></meter></div>
+    <div class="stat"><b id="clock">0:00</b><span>time</span></div>
+    <button id="sound" aria-pressed="true" title="Sound on or off (M)">Sound on</button>
+    <button id="pause" title="Pause (P)">Pause</button>
+  </header>
+
+  <p id="notice" role="status"></p>
+  <p id="tip"></p>
+
+  <section id="intel" hidden aria-label="What you know of their shields">
+    <b>Their shields</b>
+    <dl>
+      <div><dt>Layers</dt><dd id="intel-layers"></dd></div>
+      <div><dt>Made by</dt><dd id="intel-sources"></dd></div>
+      <div><dt>Power</dt><dd id="intel-power"></dd></div>
+      <div><dt>Rule</dt><dd id="intel-rule"></dd></div>
+    </dl>
+    <p id="intel-counter"></p>
+    <meter id="intel-bar" min="0" max="1" value="0"></meter>
+    <p id="intel-hint"></p>
+    <button id="trip" class="go">Trip their shields, 150</button>
+  </section>
+
+  <section id="orders" hidden aria-label="Default behaviours">
+    <h2>Default behaviours</h2>
+    <p>What they do without orders from you. An order always comes first, and they go back to this afterwards.</p>
+    <table>
+      <thead><tr><th></th><th>When free</th><th>Goes for</th><th>Pulls back</th><th>Powers</th></tr></thead>
+      <tbody id="habit-rows"></tbody>
+    </table>
+    <button id="habits-done" class="go">Done</button>
+  </section>
+
+  <div id="deck">
+    <canvas id="minimap" width="200" height="200" aria-label="Map: click to look there, right-click to send the squad"></canvas>
+    <section id="squad">
+      <div id="who">No one selected</div>
+      <div id="about"></div>
+      <div id="faces"></div>
+      <div id="standing"><button id="habits" title="What each kind of unit does by default">Behaviours <kbd>J</kbd></button> <button id="aid" title="Choose where the hurt go to mend">Move aid post <kbd>H</kbd></button></div>
+      <div class="row">
+        <button id="all">Whole army <kbd>E</kbd></button>
+        <button id="stop"><span id="stop-label">Hold</span> <kbd>X</kbd></button>
+        <button id="drop" class="go">Drop in <kbd>F</kbd></button>
+      </div>
+    </section>
+    <section id="make" aria-label="Train and build">
+      <div id="tabs"><button id="tab-train">Train</button><button id="tab-build">Build <kbd>B</kbd></button></div>
+      <div id="trains" class="options"></div>
+      <div id="builds" class="options" hidden></div>
+    </section>
+  </div>
+</div>
+
+<div id="signs"></div>
+
+<div id="fps" hidden>
+  <div id="scope"></div>
+  <div id="cross"><i></i><i></i><i></i><i></i></div>
+  <div id="hitmark">&times;</div>
+  <b id="held"></b>
+  <button id="swap" hidden><kbd>Middle mouse</kbd> Become <span id="swap-name"></span></button>
+  <aside id="kit" hidden><strong id="kit-name"></strong><ul></ul><small class="more"><kbd>H</kbd> hide or show this</small></aside>
+  <button id="practice"></button>
+  <div id="skills">
+    <button id="skill-alt" class="skill"><span></span><b></b><kbd>Right mouse</kbd><i></i></button>
+    <button id="skill-move" class="skill"><span></span><b></b><kbd>Shift</kbd><i></i></button>
+    <button id="skill-power" class="skill"><span></span><b></b><kbd>E</kbd><i></i></button>
+    <button id="skill-ult" class="skill ult"><span></span><b></b><kbd>Q</kbd><i></i></button>
+  </div>
+  <div id="vitals"><p><b id="hp-now"></b><small id="hp-full"></small></p><meter id="hp" min="0" max="1" value="1"></meter><span id="weapon"></span></div>
+  <b id="ammo"></b>
+  <p id="keys"><kbd>WASD</kbd> move <kbd>Space</kbd> jump <kbd>R</kbd> reload <kbd>Right mouse</kbd> <span id="k-right">scope</span> <kbd>H</kbd> moves <kbd>V</kbd> camera <kbd>G</kbd> squad on me <kbd>C</kbd> send squad there <kbd>Middle mouse</kbd> become who you see <kbd>F</kbd> <span class="c">overhead</span><span class="h">pause</span></p>
+  <button id="leave"><span class="c">Overhead</span><span class="h">Pause</span></button>
+</div>
+
+<main id="screen">
+  <div class="card">
+    <p class="kicker"><a href="/">Frankenstengine</a> / open build</p>
+    <h1 id="title">RTS-FPS</h1>
+    <p id="blurb">The Luddites against the Censorate's machines. Dig scrap, build a base, raise an army and break theirs. Run the war from above, or fight it on the ground.</p>
+    <button id="resume" class="go" hidden>Carry on</button>
+    <div id="roles">
+      <section>
+        <h2>Commander</h2>
+        <p>Run the base and the whole army from overhead, and drop into any soldier when you want to.</p>
+        <button id="start" class="go" disabled>Loading&hellip;</button>
+      </section>
+      <section>
+        <h2>Hero</h2>
+        <p>Pick one hero. The computer runs your base and army while you fight beside it.</p>
+        <div id="heroes"></div>
+      </section>
+    </div>
+    <details>
+      <summary>Controls</summary>
+      <dl id="controls">
+        <div><dt>Select</dt><dd>Click a unit, or drag a box. <kbd>E</kbd> takes the whole army</dd></div>
+        <div><dt>Send</dt><dd>Right-click the ground or an enemy. Double right-click to run without stopping</dd></div>
+        <div><dt>Look around</dt><dd><kbd>WASD</kbd> or arrows, scroll to zoom</dd></div>
+        <div><dt>Train</dt><dd><kbd>Q</kbd> Scavenger, <kbd>R</kbd> Saboteur, <kbd>T</kbd> Breaker</dd></div>
+        <div><dt>Build</dt><dd><kbd>B</kbd> then <kbd>1</kbd> to <kbd>8</kbd>, and click clear ground. Hold <kbd>Shift</kbd> to place several</dd></div>
+        <div><dt>Workers</dt><dd>Right-click a scrap heap to dig, or a building to finish or mend it. <kbd>G</kbd> finds an idle one</dd></div>
+        <div><dt>Buildings</dt><dd>Click one to see its queue, then right-click where its units should gather</dd></div>
+        <div><dt>The hurt</dt><dd>They walk to the aid post, mend and come back. Near the Spinner they're hauled out on a thread. <kbd>H</kbd> moves the post, and an order from you overrules it</dd></div>
+        <div><dt>Groups</dt><dd><kbd>Shift</kbd>+<kbd>1</kbd> saves a squad, <kbd>1</kbd> calls it back</dd></div>
+        <div><dt>Fighting</dt><dd>Inside a hero, <kbd>Right mouse</kbd> is their second move and <kbd>Q</kbd> their ultimate, which charges as you fight and can be stopped by a stun while it winds up. <kbd>Shift</kbd> and <kbd>E</kbd> are their abilities. A small light over someone means their ultimate is ready</dd></div>
+        <div><dt>Outposts</dt><dd>Each pays scrap. The centre charges ultimates faster, the ridges make your side hit harder, and the yards heal whoever stands in them</dd></div>
+        <div><dt>Barrels</dt><dd>Red barrels blow up a few seconds after taking enough damage, and hurt both sides. The Spinner can fling them; the Larper nearby silences the alarm</dd></div>
+        <div><dt>Barricades</dt><dd>Cover that your own shots pass. Rocks never break, barricades do, and a hero who stands by an enemy one takes it over</dd></div>
+        <div><dt>Become someone</dt><dd>Middle-click any of your units, from overhead or while looking at them on the ground. <kbd>F</kbd> does the same for the one selected, and brings you back</dd></div>
+        <div><dt>Behaviours</dt><dd><kbd>J</kbd> sets what each kind of unit does on its own. Soldiers start out marching on their base in waves</dd></div>
+        <div><dt>Shields</dt><dd>A projector covers the buildings around it and needs a power plant. A listening post breaks their codes: layers, sources, power, then the rule they follow</dd></div>
+        <div><dt>As a hero</dt><dd><kbd>Shift</kbd> and <kbd>E</kbd> are your abilities, <kbd>V</kbd> switches first and third person</dd></div>
+      </dl>
+      <dl id="touch">
+        <div><dt>Select</dt><dd>Tap a unit, or use Whole army</dd></div>
+        <div><dt>Send</dt><dd>Tap the ground or an enemy</dd></div>
+        <div><dt>Build</dt><dd>Open Build, pick a building, tap clear ground</dd></div>
+        <div><dt>Workers</dt><dd>Tap one, then tap a scrap heap or an unfinished building</dd></div>
+        <div><dt>Look around</dt><dd>Drag to move, pinch to zoom</dd></div>
+        <div><dt>On the ground</dt><dd>Left thumb walks, right thumb aims, and you attack when you're on target</dd></div>
+      </dl>
+    </details>
+    <p class="credit">Built from Three.js, Recast Navigation and models and sounds by Quaternius and Kenney. <a href="credits.html">Credits and licences</a></p>
+  </div>
+</main>
+<script type="module" src="main.js"></script>
+</body>
+</html>
